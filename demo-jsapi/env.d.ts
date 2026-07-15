@@ -64,6 +64,14 @@ interface CefQueryParams {
   onFailure?: (errorCode: number, errorMessage: string) => void
 }
 
+/** 用户信息 */
+interface UserInfo {
+  uid?: string
+  name?: string
+  avatar?: string
+  [key: string]: unknown
+}
+
 interface Window {
   /** Web2 容器注入的客户端 API 对象 */
   Extention?: WpsExtention
