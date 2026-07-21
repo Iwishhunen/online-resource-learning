@@ -11,7 +11,7 @@ import { dehydrateFiles, getDehydrateStats } from '@review/diff-processor'
 import { clusterChanges, determineChangeIntensity } from '@review/diff-processor'
 import { determineTier, calculateTotalTokens, buildReviewPayload, buildSkeletonPayload, getTierPromptInstruction } from '@review/diff-processor'
 import { enhanceContext } from '@review/context-enhancer'
-import { loadRulesFile, matchRulesForFile, buildMasterPrompt, reviewWithLLM } from '@review/review-engine'
+import { loadRulesFile, matchRulesForFile, buildMasterPrompt, validateReviewOutput, reviewWithLLM } from '@review/review-engine'
 import { writeCommentsToGitLab, buildSummaryComment } from '@review/result-writer'
 
 /**
@@ -130,7 +130,9 @@ export async function runPipeline(input: ReviewInput): Promise<{
 
   // 调用 LLM
   console.log(`[Step 5/6] 调用 LLM 进行审查...`)
-  const reviewComments = await reviewWithLLM(systemPrompt)
+  const rawComments = await reviewWithLLM(systemPrompt)
+  // 二次校验：确保 LLM 输出符合 ReviewComment Schema
+  const reviewComments = validateReviewOutput(rawComments)
   context.reviewComments = reviewComments
   console.log(`  → 审查结果: ${reviewComments.length} 条评论`)
   reviewComments.forEach((c) => {

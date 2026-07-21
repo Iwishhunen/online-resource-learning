@@ -96,7 +96,7 @@ router.post('/webhook/gitlab', async (ctx) => {
     repoName: sanitizeInput(body.project?.path_with_namespace) || 'unknown',
     sourceBranch: sanitizeInput(mr.source_branch),
     targetBranch: sanitizeInput(mr.target_branch),
-    commitMessage: sanitizeInput(mr.last_commit?.message || '').slice(0, 500),
+    commitMessage: sanitizeForPrompt(sanitizeInput(mr.last_commit?.message || '')),
     title: sanitizeInput(mr.title).slice(0, 200),
     files: [],
     mergeRequestIid: mr.iid,
@@ -124,6 +124,18 @@ router.post('/webhook/gitlab', async (ctx) => {
 function sanitizeInput(input: any): string {
   if (typeof input !== 'string') return String(input || '')
   return input.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '').trim()
+}
+
+/**
+ * 对进入 System Prompt 的内容做更严格的消毒
+ * 防止 Prompt Injection 攻击
+ */
+function sanitizeForPrompt(input: string): string {
+  return input
+    .replace(/[<>]/g, '')       // 移除 XML/HTML 标签字符
+    .replace(/```/g, '')        // 移除代码块标记
+    .replace(/#{1,6}\s/g, '')   // 移除 Markdown 标题
+    .slice(0, 500)              // 限制长度
 }
 
 /**
@@ -160,7 +172,7 @@ router.post('/review/run', async (ctx) => {
     repoName: sanitizeInput(body.repoName).slice(0, 200),
     sourceBranch: sanitizeInput(body.sourceBranch || ''),
     targetBranch: sanitizeInput(body.targetBranch || ''),
-    commitMessage: sanitizeInput(body.commitMessage || '').slice(0, 500),
+    commitMessage: sanitizeForPrompt(sanitizeInput(body.commitMessage || '')),
     title: sanitizeInput(body.title || '').slice(0, 200),
     files: body.files.slice(0, 500).map((f: any) => ({
       filePath: sanitizeInput(f.filePath || '').slice(0, 500),

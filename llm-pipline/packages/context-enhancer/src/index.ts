@@ -1,4 +1,4 @@
-import { execSync } from 'node:child_process'
+import { execSync, execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
@@ -110,10 +110,11 @@ export async function getUpstreamPackages(changedPackage: string): Promise<strin
   // 尝试通过包管理器获取上游依赖
   if (pm === 'pnpm') {
     try {
-      // 使用 execFileSync 以数组形式传参，避免 shell 解析
-      const output = execSync(
-        `pnpm ls --depth Infinity --filter "...${safePkg}" --json 2>/dev/null`,
-        { encoding: 'utf-8', timeout: 10000, stdio: 'pipe' },
+      // 使用 execFileSync 以数组形式传参，彻底避免 shell 注入
+      const output = execFileSync(
+        'pnpm',
+        ['ls', '--depth', 'Infinity', '--filter', `...${safePkg}`, '--json'],
+        { encoding: 'utf-8', timeout: 10000, stdio: ['pipe', 'pipe', 'ignore'] },
       ).trim()
 
       if (output) {
@@ -289,12 +290,13 @@ function searchWithRipgrep(
     }
     const safeDir = sanitizeShellArg(targetDir)
 
-    // 使用 execSync 但已对参数做严格白名单过滤
-    const output = execSync(
-      `rg -n "${safeSymbol}" --type-add 'web:*.{ts,tsx,vue,js,jsx,mjs}' --type web -g '!node_modules' -g '!dist' -g '!coverage' --max-count 3 "${safeDir}"`,
-      { encoding: 'utf-8', timeout: 5000, stdio: 'pipe' },
+    // 使用 execFileSync 以数组传参，彻底避免 shell 解析
+    const output = execFileSync(
+      'rg',
+      ['-n', safeSymbol, '--type-add', 'web:*.{ts,tsx,vue,js,jsx,mjs}', '--type', 'web',
+       '-g', '!node_modules', '-g', '!dist', '-g', '!coverage', '--max-count', '3', safeDir],
+      { encoding: 'utf-8', timeout: 5000, stdio: ['pipe', 'pipe', 'ignore'] },
     ).trim()
-    // execSync 超时后会自动抛出错误并终止子进程，无需手动清理
 
     if (output) {
       const lines = output.split('\n')
