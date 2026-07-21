@@ -12,7 +12,8 @@ import { clusterChanges, determineChangeIntensity } from '@review/diff-processor
 import { determineTier, calculateTotalTokens, buildReviewPayload, buildSkeletonPayload, getTierPromptInstruction } from '@review/diff-processor'
 import { enhanceContext } from '@review/context-enhancer'
 import { loadRulesFile, matchRulesForFile, buildMasterPrompt, validateReviewOutput, reviewWithLLM } from '@review/review-engine'
-import { writeCommentsToGitLab, buildSummaryComment } from '@review/result-writer'
+import { createMRNote, buildSummaryComment } from '@review/result-writer'
+import { saveReviewRecord } from './storage.js'
 
 /**
  * Pipeline 串联器
@@ -144,11 +145,10 @@ export async function runPipeline(input: ReviewInput): Promise<{
   // ============================================================
   if (reviewComments.length > 0 && input.mergeRequestIid && input.projectId) {
     console.log(`[Step 6/6] 回写 GitLab MR...`)
-    // 先写摘要评论
+    // 只写一条汇总评论
     const summary = buildSummaryComment(input, reviewComments)
-    console.log(`  → 摘要: ${summary.slice(0, 100)}...`)
+    console.log(`  → 摘要长度: ${summary.length} 字符`)
 
-    // 逐条回写 Inline Comment
     const gitlabConfig = {
       baseUrl: process.env.GITLAB_URL || 'https://gitlab.com',
       accessToken: process.env.GITLAB_TOKEN || '',
@@ -156,13 +156,12 @@ export async function runPipeline(input: ReviewInput): Promise<{
       mergeRequestIid: input.mergeRequestIid,
     }
 
-    const { success, failed } = await writeCommentsToGitLab(
-      gitlabConfig,
-      reviewComments,
-      input.targetBranch, // 简化：直接用分支名作为 SHA
-      input.sourceBranch,
-    )
-    console.log(`  → 回写完成: ${success} 成功, ${failed} 失败`)
+    const ok = await createMRNote(gitlabConfig, summary)
+    if (ok) {
+      console.log(`  → 汇总评论已回写（${reviewComments.length} 条问题合并为 1 条）`)
+    } else {
+      console.log(`  → 汇总评论回写失败`)
+    }
   } else if (reviewComments.length === 0) {
     console.log(`[Step 6/6] 跳过回写：无审查问题`)
   } else {
@@ -176,6 +175,18 @@ export async function runPipeline(input: ReviewInput): Promise<{
   console.log(`\n========== Pipeline 完成 (${elapsed}ms) ==========`)
   console.log(`结果: ${reviewComments.length} 条审查评论`)
   console.log(`============================================\n`)
+
+  // 持久化保存审查结果
+  saveReviewRecord({
+    input,
+    comments: reviewComments,
+    stats: {
+      totalFiles: l1Stats.total,
+      reviewedFiles: l1Stats.reviewed,
+      discardedFiles: l1Stats.discarded,
+      elapsed,
+    },
+  })
 
   return {
     context,

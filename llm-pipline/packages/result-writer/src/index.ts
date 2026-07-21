@@ -88,17 +88,27 @@ export async function createGitLabComment(
 }
 
 /**
- * 创建 MR 全局评论（非行内，作为 fallback）
+ * 创建 MR 全局评论（公开接口，用于写入汇总报告）
+ */
+export async function createMRNote(
+  config: GitLabConfig,
+  body: string,
+): Promise<boolean> {
+  return createGitLabNote(config, body)
+}
+
+/**
+ * 创建 MR 全局评论（非行内）
  */
 async function createGitLabNote(
   config: GitLabConfig,
-  comment: ReviewComment,
+  comment: ReviewComment | string,
 ): Promise<boolean> {
   try {
     const url = `${config.baseUrl}/api/v4/projects/${config.projectId}/merge_requests/${config.mergeRequestIid}/notes`
-    const body = {
-      body: formatComment(comment),
-    }
+    const body = typeof comment === 'string'
+      ? { body: comment }
+      : { body: formatComment(comment) }
 
     const response = await fetch(url, {
       method: 'POST',
@@ -115,7 +125,7 @@ async function createGitLabNote(
       return false
     }
 
-    console.log(`[GitLab] 全局评论成功: ${comment.filePath}:${comment.line}`)
+    console.log('[GitLab] 全局评论成功')
     return true
   } catch (err) {
     console.error(`[GitLab] 全局评论异常:`, err)

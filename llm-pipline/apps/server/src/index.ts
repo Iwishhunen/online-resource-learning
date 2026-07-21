@@ -5,6 +5,7 @@ import Router from 'koa-router'
 import { config } from './config.js'
 import { runPipeline } from './pipeline.js'
 import { testConnection } from '@review/review-engine'
+import { listReviewRecords, getReviewRecord } from './storage.js'
 import type { ReviewInput, FileDiff } from '@review/shared'
 
 const app = new Koa()
@@ -206,6 +207,27 @@ router.get('/config', (ctx) => {
     llm: { model: config.llm.model },
     apihub: { gitlabConnectorId: config.apihub.gitlabConnectorId ? '已配置' : '未配置' },
   }
+})
+
+/**
+ * 查看审查历史列表
+ */
+router.get('/history', (ctx) => {
+  const limit = parseInt(ctx.query.limit as string) || 20
+  ctx.body = listReviewRecords(limit)
+})
+
+/**
+ * 查看单条审查记录详情
+ */
+router.get('/history/:id', (ctx) => {
+  const record = getReviewRecord(ctx.params.id)
+  if (!record) {
+    ctx.status = 404
+    ctx.body = { error: '记录不存在' }
+    return
+  }
+  ctx.body = record
 })
 
 // ============================================================
