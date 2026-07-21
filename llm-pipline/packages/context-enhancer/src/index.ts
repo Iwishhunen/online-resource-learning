@@ -110,11 +110,11 @@ export async function getUpstreamPackages(changedPackage: string): Promise<strin
   // 尝试通过包管理器获取上游依赖
   if (pm === 'pnpm') {
     try {
-      // 使用 execFileSync 以数组形式传参，彻底避免 shell 注入
-      const output = execFileSync(
-        'pnpm',
-        ['ls', '--depth', 'Infinity', '--filter', `...${safePkg}`, '--json'],
-        { encoding: 'utf-8', timeout: 10000, stdio: ['pipe', 'pipe', 'ignore'] },
+      // pnpm 在 Windows 上是 .cmd 文件，需用 execSync 带 shell 执行
+      // 但参数已做 sanitizeShellArg 白名单过滤，安全可控
+      const output = execSync(
+        `pnpm ls --depth Infinity --filter "...${safePkg}" --json 2>nul`,
+        { encoding: 'utf-8', timeout: 10000, stdio: 'pipe', shell: true },
       ).trim()
 
       if (output) {

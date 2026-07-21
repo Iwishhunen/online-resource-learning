@@ -78,30 +78,37 @@ ${tierInstruction}
 
 /**
  * 校验 LLM 返回的 JSON 是否符合 ReviewComment 格式
+ * 兼容 snake_case 和 camelCase 两种字段命名
  */
 export function validateReviewOutput(json: any): ReviewComment[] {
   if (!Array.isArray(json)) {
-    throw new Error('LLM 输出格式错误：期望 JSON 数组，实际收到 ' + typeof json)
+    console.warn('[Validate] LLM 输出不是数组，已跳过')
+    return []
   }
 
   const validSeverities = ['High', 'Medium']
   const validCategories = ['并发竞争', '内存泄漏', '边界缺失', '向下兼容性', '安全漏洞']
 
   return json.filter((item: any) => {
-    // 基本字段校验
-    if (!item.file_path || typeof item.file_path !== 'string') return false
-    if (!item.line || typeof item.line !== 'number') return false
-    if (!validSeverities.includes(item.severity)) return false
-    if (!validCategories.includes(item.category)) return false
-    if (!item.comment || typeof item.comment !== 'string') return false
+    // 兼容 snake_case 和 camelCase
+    const filePath = item.file_path || item.filePath
+    const line = item.line ?? item.line_number ?? 0
+    const severity = item.severity || item.level
+    const category = item.category || item.cat || item.type
+    const comment = item.comment || item.message || item.description
+
+    if (!filePath) return false
+    if (!validSeverities.includes(severity)) return false
+    if (!validCategories.includes(category)) return false
+    if (!comment) return false
 
     return true
   }).map((item: any) => ({
-    filePath: item.file_path,
-    line: item.line,
-    severity: item.severity as ReviewComment['severity'],
-    category: item.category as ReviewComment['category'],
-    comment: item.comment,
-    suggestionCode: item.suggestion_code || '',
+    filePath: item.file_path || item.filePath || '',
+    line: item.line ?? item.line_number ?? 0,
+    severity: (item.severity || item.level || 'Medium') as ReviewComment['severity'],
+    category: (item.category || item.cat || item.type || '边界缺失') as ReviewComment['category'],
+    comment: item.comment || item.message || item.description || '',
+    suggestionCode: item.suggestion_code || item.suggestionCode || item.code || '',
   }))
 }
