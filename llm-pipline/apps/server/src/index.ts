@@ -2,33 +2,77 @@ import './dotenv.js'
 import Koa from 'koa'
 import bodyParser from 'koa-bodyparser'
 import Router from 'koa-router'
+import crypto from 'node:crypto'
 import { config } from './config.js'
 import { runPipeline } from './pipeline.js'
 import { testConnection } from '@review/review-engine'
 import { listReviewRecords, getReviewRecord } from './storage.js'
+import { savePromptVersion, listPromptVersions, getPromptVersion, rollbackPrompt } from './prompt-store.js'
 import type { ReviewInput, FileDiff } from '@review/shared'
 
 const app = new Koa()
 const router = new Router()
 
 // ============================================================
-// 中间件
+// 安全中间件（反向代理替代方案）
 // ============================================================
 
-app.use(bodyParser())
+// IP 白名单（可选，设置后只允许指定 IP 访问）
+const ALLOWED_IPS = (process.env.ALLOWED_IPS || '').split(',').filter(Boolean)
 
-// 错误处理
+// 简易请求频率限制（内存计数）
+const rateLimitMap = new Map<string, { count: number; resetAt: number }>()
+const RATE_LIMIT = parseInt(process.env.RATE_LIMIT || '100', 10)  // 每分钟最大请求数
+const RATE_WINDOW = 60 * 1000  // 1 分钟窗口
+
 app.use(async (ctx, next) => {
-  try {
-    await next()
-  } catch (err: any) {
-    console.error('[Server] 错误:', err)
-    ctx.status = err.status || 500
-    ctx.body = {
-      error: err.message || 'Internal Server Error',
-      stack: process.env.NODE_ENV === 'development' ? err.stack : undefined,
+  // IP 白名单
+  if (ALLOWED_IPS.length > 0) {
+    const ip = ctx.ip || ctx.request.ip
+    if (!ALLOWED_IPS.includes(ip)) {
+      ctx.status = 403
+      ctx.body = { error: 'IP 不在白名单中' }
+      return
     }
   }
+
+  // 频率限制
+  const key = ctx.ip || 'unknown'
+  const now = Date.now()
+  let entry = rateLimitMap.get(key)
+  if (!entry || now > entry.resetAt) {
+    entry = { count: 0, resetAt: now + RATE_WINDOW }
+    rateLimitMap.set(key, entry)
+  }
+  entry.count++
+  if (entry.count > RATE_LIMIT) {
+    ctx.status = 429
+    ctx.body = { error: '请求过于频繁，请稍后再试' }
+    return
+  }
+
+  // 安全响应头
+  ctx.set('X-Content-Type-Options', 'nosniff')
+  ctx.set('X-Frame-Options', 'DENY')
+  ctx.set('X-XSS-Protection', '1; mode=block')
+
+  await next()
+})
+
+// 请求体大小限制
+app.use(bodyParser({
+  jsonLimit: '5mb',
+}))
+
+// CORS 保护：只允许本地访问
+app.use(async (ctx, next) => {
+  const origin = ctx.headers.origin
+  if (origin && !origin.startsWith('http://localhost') && !origin.startsWith('http://127.0.0.1')) {
+    ctx.status = 403
+    ctx.body = { error: '跨域请求被拒绝' }
+    return
+  }
+  await next()
 })
 
 // ============================================================
@@ -230,6 +274,39 @@ router.get('/history/:id', (ctx) => {
   ctx.body = record
 })
 
+/**
+ * 查看 Prompt 版本历史
+ */
+router.get('/prompts', (ctx) => {
+  ctx.body = listPromptVersions()
+})
+
+/**
+ * 查看指定版本的 Prompt
+ */
+router.get('/prompts/:version', (ctx) => {
+  const data = getPromptVersion(ctx.params.version)
+  if (!data) {
+    ctx.status = 404
+    ctx.body = { error: '版本不存在' }
+    return
+  }
+  ctx.body = data
+})
+
+/**
+ * 回滚到指定 Prompt 版本
+ */
+router.post('/prompts/:version/rollback', (ctx) => {
+  const ok = rollbackPrompt(ctx.params.version)
+  if (!ok) {
+    ctx.status = 404
+    ctx.body = { error: '版本不存在' }
+    return
+  }
+  ctx.body = { message: `已回滚到版本 ${ctx.params.version}` }
+})
+
 // ============================================================
 // 启动服务
 // ============================================================
@@ -243,5 +320,21 @@ app.listen(config.port, () => {
   console.log(`🌐 Webhook: POST /webhook/gitlab`)
   console.log(`🔧 手动触发: POST /review/run`)
   console.log(`💊 健康检查: GET /health`)
-  console.log(`⚙️  配置查看: GET /config\n`)
+  console.log(`⚙️  配置查看: GET /config`)
+  console.log(`📋 审查历史: GET /history`)
+  console.log(`📝 Prompt 版本: GET /prompts`)
+
+  // 保存当前 Prompt 版本
+  import('@review/review-engine').then(({ buildMasterPrompt }) => {
+    const samplePrompt = buildMasterPrompt({
+      tier: 1,
+      riskLevel: 'High',
+      contextSnippets: '',
+      activeRules: [],
+      reviewPayload: { metadata: { repoName: 'sample', sourceBranch: '', targetBranch: '', totalFilesChanged: 0, totalSemanticActions: 0, changeIntensity: 'DAILY_PATCH' }, batchContext: { aggregatedPatterns: [], developerProvidedIntent: '', riskFocus: '' }, fileChanges: [] } as any,
+      tierInstruction: '标准审查模式',
+    })
+    savePromptVersion(samplePrompt, '服务启动时自动保存')
+    console.log(`📝 Prompt 版本已保存\n`)
+  }).catch(() => {})
 })
