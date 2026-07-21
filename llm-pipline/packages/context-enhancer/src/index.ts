@@ -1,6 +1,7 @@
 import { execSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import ts from 'typescript'
 import type { FileDiff, RiskLevel, ContextSnippet } from '@review/shared'
 
 /**
@@ -239,6 +240,12 @@ export function findCallSites(
     }
 
     for (const result of results) {
+      // AST 过滤：丢弃注释中的误报
+      if (!filterFalsePositivesWithAST(result.filePath, symbolName)) {
+        console.log(`[Context] AST 过滤丢弃: ${result.filePath} 中的 ${symbolName}（仅在注释中出现）`)
+        continue
+      }
+
       // 提取最小闭环代码块
       const snippet = extractMinimalBlock(result.content, symbolName)
 
@@ -374,8 +381,61 @@ function searchWithNode(
 }
 
 /**
+ * 对命中的文件做 AST 解析，过滤注释中的误报（rg 无法区分注释和代码）
+ */
+function filterFalsePositivesWithAST(
+  filePath: string,
+  symbolName: string,
+): boolean {
+  try {
+    const fullPath = path.join(REPO_ROOT, filePath)
+    if (!fs.existsSync(fullPath)) return false
+    const content = fs.readFileSync(fullPath, 'utf-8')
+
+    // 用 TS Compiler API 解析
+    const sourceFile = ts.createSourceFile(filePath, content, ts.ScriptTarget.Latest, true)
+
+    // 遍历 AST，检查 symbolName 是否出现在代码逻辑中（非注释）
+    let found = false
+
+    function walk(node: ts.Node) {
+      if (found) return
+
+      // 跳过注释节点
+      if (node.kind === ts.SyntaxKind.SingleLineCommentTrivia ||
+          node.kind === ts.SyntaxKind.MultiLineCommentTrivia) {
+        return
+      }
+
+      // 检查 Identifier 节点
+      if (ts.isIdentifier(node) && node.text === symbolName) {
+        // 排除声明本身（如 import { debounce } from '...' 中的 debounce 不算引用）
+        const parent = node.parent
+        if (parent &&
+            !ts.isImportSpecifier(parent) &&
+            !ts.isExportSpecifier(parent) &&
+            !ts.isFunctionDeclaration(parent) &&
+            !ts.isVariableDeclaration(parent) &&
+            !ts.isParameter(parent) &&
+            !ts.isPropertyAssignment(parent)) {
+          found = true
+          return
+        }
+      }
+
+      ts.forEachChild(node, walk)
+    }
+
+    walk(sourceFile)
+    return found
+  } catch {
+    // 解析失败时保留结果（宁放过不误杀）
+    return true
+  }
+}
+
+/**
  * 提取包含调用的最小闭环逻辑块
- *
  * 不整文件抓取，只提取包含调用的函数体、watch 回调等
  */
 function extractMinimalBlock(content: string, symbolName: string): string {
