@@ -1,0 +1,18 @@
+{
+  "name": "ai-code-review",
+  "version": "0.0.1",
+  "private": true,
+  "description": "AI Code Review 工具 - 基于 LLM 的自动化代码审查系统",
+  "scripts": {
+    "dev": "pnpm --filter @review/server dev",
+    "build": "pnpm -r build",
+    "lint": "pnpm -r lint"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.1",
+    "typescript": "^5.9.3"
+  }
+}
