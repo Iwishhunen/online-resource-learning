@@ -18,7 +18,8 @@
   "dependencies": {
     "@review/shared": "workspace:*",
     "@vue/compiler-sfc": "^3.5.40",
-    "lru-cache": "^11.5.2"
+    "lru-cache": "^11.5.2",
+    "tiktoken": "^1.0.22"
   },
   "devDependencies": {
     "typescript": "^5.9.3"

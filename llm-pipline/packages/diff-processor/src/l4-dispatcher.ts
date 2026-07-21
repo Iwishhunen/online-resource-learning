@@ -1,3 +1,4 @@
+import { get_encoding } from 'tiktoken'
 import type { DehydratedFile, DispatchTier, ReviewPayload, SkeletonPayload, BatchContext } from '@review/shared'
 
 /**
@@ -10,26 +11,17 @@ import type { DehydratedFile, DispatchTier, ReviewPayload, SkeletonPayload, Batc
  */
 
 // 阈值定义
-const TIER_1_MAX = 8_000   // 1 阶上限
-const TIER_2_MAX = 50_000  // 2 阶上限
+const TIER_1_MAX = 8_000
+const TIER_2_MAX = 50_000
 
 /**
- * 估算 Token 数（简化版）
- *
- * 完整版应使用 tiktoken 库进行 BPE 精确计数。
- * 当前实现：按英文 4 字符/token、中文 1.5 字符/token 估算
+ * 基于 tiktoken BPE 分词器精确计算 Token 数
+ * 使用 cl100k_base 编码（与 GPT-4 / DeepSeek 一致）
  */
+const enc = get_encoding('cl100k_base')
+
 export function estimateTokenCount(text: string): number {
-  let count = 0
-  for (const char of text) {
-    // 中文字符范围
-    if (/[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]/.test(char)) {
-      count += 1.5
-    } else {
-      count += 0.25 // 约 4 字符/token
-    }
-  }
-  return Math.ceil(count)
+  return enc.encode(text).length
 }
 
 /**
