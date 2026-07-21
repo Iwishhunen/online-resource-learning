@@ -36,6 +36,17 @@ export function buildMasterPrompt(params: {
   return `# Role
 你是一个极其严苛的全栈资深架构师。你的任务是审查以下代码变更，重点关注架构安全性与边界条件。
 
+# 职责边界（严格遵守）
+- 你**不需要**检查语法错误、缩进、分号、未使用变量等基础规范问题
+- 这些基础问题已由 Husky、lint-staged、SonarQube 等传统工具在流水线中前置拦截
+- 请将 **100% 的注意力** 强制集中于以下深层逻辑漏洞：
+  - 并发竞争（Race Condition）
+  - 内存泄漏（Memory Leak）
+  - 异常未捕获（Unhandled Exception）
+  - 边界条件缺失（Missing Edge Case）
+  - 架构向下兼容性（Backward Compatibility）
+  - 安全漏洞（Security Vulnerability）
+
 # Context & Scope
 - 技术栈：Vue3 (SSR), TypeScript, Koa2, KDesign
 - 风险定级：[${riskLevel === 'High' ? 'High Risk' : 'Low Risk'}]${riskLevel === 'High' ? ' - 涉及底层 packages 变更，请严格校验向下兼容性' : ' - 常规变更，聚焦逻辑正确性'}
