@@ -1,7 +1,24 @@
 import ts from 'typescript'
 import crypto from 'node:crypto'
+import { LRUCache } from 'lru-cache'
 import { parse as parseVue } from '@vue/compiler-sfc'
 import type { FilteredFile, DehydratedFile, AstAction, VueAnalysis, SymbolKind, AstActionType } from '@review/shared'
+
+/**
+ * LRU 缓存：AST 解析结果
+ * Key = [文件路径 + Git Blob Hash]，避免重复解析引发 CPU 飙升
+ */
+const astCache = new LRUCache<string, { structHash: string; actions: AstAction[] }>({
+  max: 500,
+  ttl: 1000 * 60 * 30, // 30 分钟过期
+})
+
+/**
+ * 生成缓存 Key
+ */
+function cacheKey(filePath: string, blobHash?: string): string {
+  return `${filePath}:${blobHash || 'unknown'}`
+}
 
 /**
  * L2 核心脱水与语义重塑
@@ -36,10 +53,25 @@ function isVueFile(ext: string): boolean {
  *
  * 新旧 Hash 一致 → 0 Token 丢弃
  */
-export function computeStructHash(code: string): string {
+export function computeStructHash(code: string, filePath?: string, blobHash?: string): string {
+  // 缓存命中
+  if (filePath && blobHash) {
+    const key = cacheKey(filePath, blobHash)
+    const cached = astCache.get(key)
+    if (cached) return cached.structHash
+  }
+
   const sourceFile = ts.createSourceFile('temp.ts', code, ts.ScriptTarget.Latest, true)
   const fingerprint = extractStructFingerprint(sourceFile)
-  return crypto.createHash('sha1').update(fingerprint).digest('hex')
+  const hash = crypto.createHash('sha1').update(fingerprint).digest('hex')
+
+  // 写入缓存
+  if (filePath && blobHash) {
+    const key = cacheKey(filePath, blobHash)
+    astCache.set(key, { structHash: hash, actions: [] })
+  }
+
+  return hash
 }
 
 /**
@@ -134,9 +166,15 @@ function getName(node: ts.Node): string {
 /**
  * 判断结构指纹是否一致
  */
-export function isStructUnchanged(oldCode: string | null, newCode: string | null): boolean {
+export function isStructUnchanged(
+  oldCode: string | null,
+  newCode: string | null,
+  filePath?: string,
+  oldBlobHash?: string,
+  newBlobHash?: string,
+): boolean {
   if (!oldCode || !newCode) return false
-  return computeStructHash(oldCode) === computeStructHash(newCode)
+  return computeStructHash(oldCode, filePath, oldBlobHash) === computeStructHash(newCode, filePath, newBlobHash)
 }
 
 // ============================================================
@@ -147,6 +185,35 @@ export function isStructUnchanged(oldCode: string | null, newCode: string | null
  * 提取新旧代码之间的 AST 语义操作
  */
 function extractSemanticActions(
+  oldContent: string | null,
+  newContent: string | null,
+  oldFile?: string,
+  newFile?: string,
+  oldBlobHash?: string,
+  newBlobHash?: string,
+): AstAction[] {
+  // 缓存命中（基于新旧文件路径+Blob Hash）
+  if (oldFile && newFile && oldBlobHash && newBlobHash) {
+    const key = `actions:${cacheKey(oldFile, oldBlobHash)}:${cacheKey(newFile, newBlobHash)}`
+    const cached = astCache.get(key)
+    if (cached?.actions.length) return cached.actions
+  }
+
+  const actions = computeActions(oldContent, newContent)
+
+  // 写入缓存
+  if (oldFile && newFile && oldBlobHash && newBlobHash) {
+    const key = `actions:${cacheKey(oldFile, oldBlobHash)}:${cacheKey(newFile, newBlobHash)}`
+    astCache.set(key, { structHash: '', actions })
+  }
+
+  return actions
+}
+
+/**
+ * 实际计算 AST 语义操作（被 extractSemanticActions 调用，带缓存包装）
+ */
+function computeActions(
   oldContent: string | null,
   newContent: string | null,
 ): AstAction[] {
@@ -632,7 +699,7 @@ function processVueFile(file: FilteredFile): VueAnalysis {
   const templateNew = extractVueTemplate(file.newContent || '')
 
   return {
-    scriptActions: extractSemanticActions(scriptOld, scriptNew),
+    scriptActions: extractSemanticActions(scriptOld, scriptNew, file.filePath, file.filePath, file.oldBlobHash, file.newBlobHash),
     templateSkeleton: compressVueTemplate(templateNew),
     preservedSlots: [],
   }
@@ -658,7 +725,7 @@ export function dehydrateFiles(filteredFiles: FilteredFile[]): DehydratedFile[] 
     }
 
     // 结构指纹检查（基于 AST）
-    if (isStructUnchanged(file.oldContent, file.newContent)) {
+    if (isStructUnchanged(file.oldContent, file.newContent, file.filePath, file.oldBlobHash, file.newBlobHash)) {
       results.push({
         filePath: file.filePath,
         extension: file.extension,
@@ -671,7 +738,7 @@ export function dehydrateFiles(filteredFiles: FilteredFile[]): DehydratedFile[] 
       results.push({
         filePath: file.filePath,
         extension: file.extension,
-        astActions: extractSemanticActions(file.oldContent, file.newContent),
+        astActions: extractSemanticActions(file.oldContent, file.newContent, file.filePath, file.filePath, file.oldBlobHash, file.newBlobHash),
         structHashMatched: false,
       })
     } else if (isVueFile(file.extension)) {
