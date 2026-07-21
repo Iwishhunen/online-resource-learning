@@ -10,6 +10,7 @@ export const config = {
   gitlab: {
     baseUrl: process.env.GITLAB_URL || 'https://gitlab.com',
     accessToken: process.env.GITLAB_TOKEN || '',
+    webhookSecret: process.env.GITLAB_WEBHOOK_SECRET || '',
   },
 
   // APIHub 连接器 ID（用于 GitLab 集成）

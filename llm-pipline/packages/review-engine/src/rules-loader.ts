@@ -49,7 +49,8 @@ export function loadRulesFile(repoRoot?: string): ReviewRulesConfig {
 
   try {
     const content = fs.readFileSync(rulesPath, 'utf-8')
-    const parsed = parse(content) as ReviewRulesConfig
+    // 限制 YAML schema 防止原型污染
+    const parsed = parse(content, { schema: 'core' }) as ReviewRulesConfig
     return parsed
   } catch {
     // 文件不存在，使用默认规则
@@ -75,9 +76,11 @@ export function matchRulesForFile(filePath: string, rules: ReviewRule[]): Review
  * 将 Glob Pattern 转为正则表达式
  */
 function globToRegex(pattern: string): RegExp {
+  // 先对非通配符字符做转义，防止 ReDoS
   let regexStr = '^'
+  let i = 0
 
-  for (let i = 0; i < pattern.length; i++) {
+  while (i < pattern.length) {
     const char = pattern[i]
 
     if (char === '*') {
@@ -85,7 +88,6 @@ function globToRegex(pattern: string): RegExp {
       if (pattern[i + 1] === '*') {
         regexStr += '.*'
         i++ // 跳过下一个 *
-        // 跳过可能跟随的 /
         if (pattern[i + 1] === '/') i++
       } else {
         // 单 * 匹配非路径分隔符
@@ -93,11 +95,11 @@ function globToRegex(pattern: string): RegExp {
       }
     } else if (char === '?') {
       regexStr += '[^/]'
-    } else if (char === '.') {
-      regexStr += '\\.'
     } else {
-      regexStr += char
+      // 对正则特殊字符做转义
+      regexStr += char.replace(/[.+^${}()|[\]\\]/g, '\\$&')
     }
+    i++
   }
 
   regexStr += '$'

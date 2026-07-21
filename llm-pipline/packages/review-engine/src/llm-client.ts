@@ -8,10 +8,34 @@ import type { ReviewComment } from '@review/shared'
 
 /**
  * 获取 LLM 配置（动态读取 process.env，支持运行时变更）
+ * 包含 SSRF 防护：只允许访问白名单中的 API 地址
  */
 function getConfig() {
+  let endpoint = process.env.LLM_API_ENDPOINT || 'https://api.deepseek.com'
+
+  // SSRF 防护：校验 endpoint 必须是 HTTPS 且在白名单中
+  const ALLOWED_HOSTS = [
+    'api.deepseek.com',
+    'api.mimo.mi.com',
+    'platform.xiaomimimo.com',
+    'comate.wps.cn',
+  ]
+  try {
+    const url = new URL(endpoint)
+    if (url.protocol !== 'https:') {
+      console.warn(`[LLM] SSRF 防护: 拒绝非 HTTPS 地址: ${endpoint}`)
+      endpoint = 'https://api.deepseek.com'
+    }
+    if (!ALLOWED_HOSTS.includes(url.hostname)) {
+      console.warn(`[LLM] SSRF 防护: ${url.hostname} 不在白名单中，回退到默认`)
+      endpoint = 'https://api.deepseek.com'
+    }
+  } catch {
+    endpoint = 'https://api.deepseek.com'
+  }
+
   return {
-    endpoint: process.env.LLM_API_ENDPOINT || 'https://api.deepseek.com',
+    endpoint,
     apiKey: process.env.LLM_API_KEY || '',
     model: process.env.LLM_MODEL || 'deepseek-chat',
     temperature: 0.1,

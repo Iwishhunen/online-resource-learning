@@ -62,8 +62,19 @@ router.get('/llm/test', async (ctx) => {
  *
  * 接收 GitLab Merge Request 的 Webhook 事件，
  * 触发 AI Code Review Pipeline
+ * 需验证 GitLab Secret Token 防止伪造请求
  */
 router.post('/webhook/gitlab', async (ctx) => {
+  // 验证 GitLab Webhook Secret Token
+  const secret = config.gitlab.webhookSecret
+  const token = ctx.headers['x-gitlab-token']
+  if (secret && token !== secret) {
+    console.warn(`[Webhook] 拒绝未授权的请求`)
+    ctx.status = 403
+    ctx.body = { error: 'Invalid webhook secret' }
+    return
+  }
+
   const event = ctx.headers['x-gitlab-event']
   const body = ctx.request.body as any
 
@@ -80,14 +91,14 @@ router.post('/webhook/gitlab', async (ctx) => {
     return
   }
 
-  // 构建 ReviewInput
+  // 构建 ReviewInput（限制字段长度防注入）
   const input: ReviewInput = {
-    repoName: body.project?.path_with_namespace || 'unknown',
-    sourceBranch: mr.source_branch,
-    targetBranch: mr.target_branch,
-    commitMessage: mr.last_commit?.message || '',
-    title: mr.title,
-    files: [], // 需要额外调用 GitLab API 获取 Diff
+    repoName: sanitizeInput(body.project?.path_with_namespace) || 'unknown',
+    sourceBranch: sanitizeInput(mr.source_branch),
+    targetBranch: sanitizeInput(mr.target_branch),
+    commitMessage: sanitizeInput(mr.last_commit?.message || '').slice(0, 500),
+    title: sanitizeInput(mr.title).slice(0, 200),
+    files: [],
     mergeRequestIid: mr.iid,
     projectId: body.project?.id,
   }
@@ -108,15 +119,58 @@ router.post('/webhook/gitlab', async (ctx) => {
 })
 
 /**
+ * 输入消毒：移除不可见控制字符，限制长度
+ */
+function sanitizeInput(input: any): string {
+  if (typeof input !== 'string') return String(input || '')
+  return input.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '').trim()
+}
+
+/**
  * 手动触发审查（调试用）
+ * 带输入 Schema 校验防止恶意 payload
  */
 router.post('/review/run', async (ctx) => {
-  const input = ctx.request.body as ReviewInput
+  const body = ctx.request.body as any
 
-  if (!input.repoName || !input.files || input.files.length === 0) {
+  // 输入校验
+  if (!body || typeof body !== 'object') {
     ctx.status = 400
-    ctx.body = { error: '缺少必要参数: repoName, files' }
+    ctx.body = { error: '请求体必须是 JSON 对象' }
     return
+  }
+  if (!body.repoName || typeof body.repoName !== 'string') {
+    ctx.status = 400
+    ctx.body = { error: '缺少必填字段: repoName (string)' }
+    return
+  }
+  if (!Array.isArray(body.files) || body.files.length === 0) {
+    ctx.status = 400
+    ctx.body = { error: '缺少必填字段: files (非空数组)' }
+    return
+  }
+  // 限制文件数量防止滥用
+  if (body.files.length > 500) {
+    ctx.status = 400
+    ctx.body = { error: 'files 数量不能超过 500' }
+    return
+  }
+
+  const input: ReviewInput = {
+    repoName: sanitizeInput(body.repoName).slice(0, 200),
+    sourceBranch: sanitizeInput(body.sourceBranch || ''),
+    targetBranch: sanitizeInput(body.targetBranch || ''),
+    commitMessage: sanitizeInput(body.commitMessage || '').slice(0, 500),
+    title: sanitizeInput(body.title || '').slice(0, 200),
+    files: body.files.slice(0, 500).map((f: any) => ({
+      filePath: sanitizeInput(f.filePath || '').slice(0, 500),
+      extension: sanitizeInput(f.extension || ''),
+      oldContent: typeof f.oldContent === 'string' ? f.oldContent.slice(0, 10000) : null,
+      newContent: typeof f.newContent === 'string' ? f.newContent.slice(0, 10000) : null,
+      status: sanitizeInput(f.status || 'modified'),
+    })),
+    mergeRequestIid: body.mergeRequestIid || undefined,
+    projectId: body.projectId || undefined,
   }
 
   console.log(`[Manual] 手动触发审查: ${input.repoName}`)
@@ -131,14 +185,14 @@ router.post('/review/run', async (ctx) => {
 })
 
 /**
- * 查看 Pipeline 配置
+ * 查看 Pipeline 配置（不暴露敏感信息）
  */
 router.get('/config', (ctx) => {
   ctx.body = {
     port: config.port,
     gitlab: { baseUrl: config.gitlab.baseUrl },
     llm: { model: config.llm.model },
-    apihub: { gitlabConnectorId: config.apihub.gitlabConnectorId },
+    apihub: { gitlabConnectorId: config.apihub.gitlabConnectorId ? '已配置' : '未配置' },
   }
 })
 

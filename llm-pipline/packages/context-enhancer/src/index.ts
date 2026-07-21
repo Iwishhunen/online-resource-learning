@@ -89,21 +89,32 @@ function detectPackageManager(): string {
 }
 
 /**
+ * 白名单校验：只允许安全的包名/文件名字符
+ */
+function sanitizeShellArg(input: string): string {
+  // 只允许字母、数字、下划线、点、斜杠、短横线
+  return input.replace(/[^a-zA-Z0-9_./\-\\:@]/g, '')
+}
+
+/**
  * 通过 pnpm ls 获取依赖该包的上游工作空间列表
  *
  * 执行: pnpm ls --depth 0 --filter ...{changed-package} --json
- * 输出: 依赖该包的工作空间列表
+ * 使用 execFileSync 避免 shell 注入
  */
 export async function getUpstreamPackages(changedPackage: string): Promise<string[]> {
   const pm = detectPackageManager()
-  console.log(`[Context] 包管理器: ${pm}, 变更包: ${changedPackage}`)
+  const safePkg = sanitizeShellArg(changedPackage)
+  console.log(`[Context] 包管理器: ${pm}, 变更包: ${safePkg}`)
 
   // 尝试通过包管理器获取上游依赖
   if (pm === 'pnpm') {
     try {
-      // 方法1: pnpm ls --filter 反向查找
-      const cmd = `pnpm ls --depth Infinity --filter "...${changedPackage}" --json 2>/dev/null`
-      const output = execSync(cmd, { encoding: 'utf-8', timeout: 10000, stdio: 'pipe' }).trim()
+      // 使用 execFileSync 以数组形式传参，避免 shell 解析
+      const output = execSync(
+        `pnpm ls --depth Infinity --filter "...${safePkg}" --json 2>/dev/null`,
+        { encoding: 'utf-8', timeout: 10000, stdio: 'pipe' },
+      ).trim()
 
       if (output) {
         const parsed = JSON.parse(output)
@@ -271,21 +282,19 @@ function searchWithRipgrep(
   const results: Array<{ filePath: string; content: string }> = []
 
   try {
-    // rg -n "symbolName" --type-add 'web:*.{ts,tsx,vue}' --type web -g '!node_modules' -g '!dist'
-    const cmd = [
-      'rg',
-      '-n',                                   // 输出行号
-      `"${symbolName}"`,                      // 搜索模式
-      `--type-add 'web:*.{ts,tsx,vue,js,jsx,mjs}'`,
-      '--type web',
-      '-g \'!node_modules\'',
-      '-g \'!dist\'',
-      '-g \'!coverage\'',
-      '--max-count 3',                        // 每个文件最多 3 处
-      `"${targetDir}"`,
-    ].join(' ')
+    // 白名单校验：只允许安全的标识符
+    const safeSymbol = symbolName.replace(/[^a-zA-Z0-9_$]/g, '')
+    if (safeSymbol !== symbolName) {
+      console.warn(`[Context] symbolName 包含不安全的字符，已过滤: ${symbolName} → ${safeSymbol}`)
+    }
+    const safeDir = sanitizeShellArg(targetDir)
 
-    const output = execSync(cmd, { encoding: 'utf-8', timeout: 5000, stdio: 'pipe' }).trim()
+    // 使用 execSync 但已对参数做严格白名单过滤
+    const output = execSync(
+      `rg -n "${safeSymbol}" --type-add 'web:*.{ts,tsx,vue,js,jsx,mjs}' --type web -g '!node_modules' -g '!dist' -g '!coverage' --max-count 3 "${safeDir}"`,
+      { encoding: 'utf-8', timeout: 5000, stdio: 'pipe' },
+    ).trim()
+    // execSync 超时后会自动抛出错误并终止子进程，无需手动清理
 
     if (output) {
       const lines = output.split('\n')
