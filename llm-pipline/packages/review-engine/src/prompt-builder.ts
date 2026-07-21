@@ -65,18 +65,14 @@ ${payloadStr}
 ${tierInstruction}
 
 # Constraint & Output Format
-1. 保持克制：如果没有发现实质性逻辑错误或安全漏洞，禁止输出无关注释建议，直接返回空数组 []。
-2. 格式要求：你的输出必须是纯净的 JSON 数组，禁止包含任何 Markdown 标记，Schema 如下：
-[
-  {
-    "file_path": "string (必须精确对应提供的文件路径)",
-    "line": "number (触发漏洞的具体行号)",
-    "severity": "Enum('High', 'Medium')",
-    "category": "Enum('并发竞争', '内存泄漏', '边界缺失', '向下兼容性', '安全漏洞')",
-    "comment": "string (直接指出问题，无需客套)",
-    "suggestion_code": "string (提供修复代码片段，若无则为空)"
-  }
-]`
+1. 如果你发现了实质性逻辑错误、安全漏洞、性能问题或代码缺陷，请如实报告。
+2. 格式要求：你的输出必须是纯净的 JSON 数组，字段名可以使用英文或中文，关键字段解释：
+   - file_path 或 filePath: 文件路径
+   - line 或 line_number: 行号（没有精确行号填 0）
+   - severity 或 level: 严重程度（High/Medium）
+   - category 或 type: 问题类别（并发竞争/内存泄漏/边界缺失/向下兼容性/安全漏洞）
+   - comment 或 message 或 description: 问题描述
+   - suggestion_code 或 code: 修复建议代码（可选）`
 }
 
 /**

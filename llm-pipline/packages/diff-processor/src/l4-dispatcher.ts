@@ -139,10 +139,10 @@ export function buildSkeletonPayload(
 export function getTierPromptInstruction(tier: DispatchTier): string {
   switch (tier) {
     case 1:
-      return '标准审查指令：逐行细粒度审查，关注代码质量、安全性和边界条件'
+      return '标准审查模式：逐行细粒度审查，关注代码质量、安全性和边界条件，报告所有发现的缺陷。'
     case 2:
-      return '先输出宏观架构评估，再列出具体边界条件/安全缺陷，最后给出改进建议'
+      return '流式摘要模式：先输出宏观架构评估，再列出具体边界条件/安全缺陷，最后给出改进建议。'
     case 3:
-      return '重点审查接口签名变更引发的级联爆炸风险，忽略函数体实现细节'
+      return '骨架降级模式：重点审查接口签名变更引发的级联爆炸风险，忽略函数体实现细节。'
   }
 }

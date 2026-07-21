@@ -559,11 +559,12 @@ function collectTopLevelDeclarations(source: ts.SourceFile): TopLevelDecl[] {
 }
 
 /**
- * 提取函数/方法的签名（参数列表 + 返回类型）
+ * 提取函数/方法的签名（参数列表 + 返回类型 + 函数体前 500 字符）
  */
 function extractSignature(node: ts.Node): { params: string; returnType: string; full: string } {
   let params = ''
   let returnType = ''
+  let body = ''
 
   if (ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node) ||
       ts.isFunctionExpression(node) || ts.isArrowFunction(node)) {
@@ -575,9 +576,14 @@ function extractSignature(node: ts.Node): { params: string; returnType: string; 
     }).join(',')
 
     returnType = node.type ? node.type.getText() : 'void'
+
+    // 保留函数体内容（截断前 500 字符），让 LLM 能审查实际代码
+    if (node.body) {
+      body = node.body.getText().slice(0, 500)
+    }
   }
 
-  const full = `(${params}) => ${returnType}`
+  const full = `(${params}) => ${returnType} ${body}`
   return { params, returnType, full }
 }
 
