@@ -273,10 +273,6 @@ function extractSemanticActions(
     }
   }
 
-  // 检测 MOVE（相同内容但位置不同）
-  // 简单实现：检查是否有同名声明同时存在于新旧文件的不同位置
-  // 完整实现需要对比文件路径
-
   // 计算扇出值（引用次数）
   for (const action of actions) {
     action.fanOutCount = countReferences(newSource, action.symbolName)
@@ -284,6 +280,173 @@ function extractSemanticActions(
   }
 
   return actions
+}
+
+// ============================================================
+// MOVE 视角转换 — 跨文件符号移动检测
+// ============================================================
+
+/**
+ * 导出的符号信息（含 Import/Export 上下文）
+ */
+interface ExportedSymbol {
+  symbolName: string
+  symbolKind: SymbolKind
+  signature: string
+  filePath: string
+  /** 该文件导出的所有符号名 */
+  exports: string[]
+  /** 该文件导入的依赖 */
+  imports: Array<{ name: string; from: string }>
+}
+
+/**
+ * 从文件中提取所有导出符号及其 Import/Export 上下文
+ */
+function extractExportedSymbols(
+  code: string,
+  filePath: string,
+): ExportedSymbol[] {
+  const source = ts.createSourceFile(filePath, code, ts.ScriptTarget.Latest, true)
+  const symbols: ExportedSymbol[] = []
+
+  // 收集所有 import 语句
+  const imports: Array<{ name: string; from: string }> = []
+  ts.forEachChild(source, (node) => {
+    if (ts.isImportDeclaration(node)) {
+      const moduleSpecifier = (node.moduleSpecifier as ts.StringLiteral).text
+      if (node.importClause) {
+        // 默认导入
+        if (node.importClause.name) {
+          imports.push({ name: node.importClause.name.text, from: moduleSpecifier })
+        }
+        // 命名导入
+        if (node.importClause.namedBindings && ts.isNamedImports(node.importClause.namedBindings)) {
+          for (const el of node.importClause.namedBindings.elements) {
+            imports.push({ name: el.name.text, from: moduleSpecifier })
+          }
+        }
+      }
+    }
+  })
+
+  // 收集所有 export 语句
+  const exports: string[] = []
+  ts.forEachChild(source, (node) => {
+    if (ts.isExportDeclaration(node)) {
+      // export { x } from '...'
+      if (node.exportClause && ts.isNamedExports(node.exportClause)) {
+        for (const el of node.exportClause.elements) {
+          exports.push(el.name.text)
+        }
+      }
+    }
+  })
+
+  // 收集所有带 export 修饰的声明
+  const decls = collectTopLevelDeclarations(source)
+  for (const decl of decls) {
+    // 检查是否有 export 修饰符
+    const hasExport = (ts.canHaveModifiers(decl.node) ? ts.getModifiers(decl.node) : [])?.some(
+      (m) => m.kind === ts.SyntaxKind.ExportKeyword,
+    ) || false
+
+    if (hasExport) {
+      exports.push(decl.name)
+    }
+
+    symbols.push({
+      symbolName: decl.name,
+      symbolKind: decl.kind,
+      signature: truncateSignature(decl.text),
+      filePath,
+      exports: hasExport ? [decl.name] : [],
+      imports,
+    })
+  }
+
+  return symbols
+}
+
+/**
+ * 跨文件检测符号移动
+ *
+ * 逻辑：
+ * 1. 收集所有文件的导出符号
+ * 2. 如果符号在旧文件存在但在新文件中消失，且出现在另一个新文件中 → MOVE
+ * 3. 附加移动前后的 Import/Export 路径片段
+ */
+function detectCrossFileMoves(
+  filteredFiles: FilteredFile[],
+  dehydratedResults: DehydratedFile[],
+): void {
+  // 收集所有文件的导出符号
+  const oldSymbols = new Map<string, ExportedSymbol>()  // symbolName → symbol
+  const newSymbols = new Map<string, ExportedSymbol>()
+
+  for (const file of filteredFiles) {
+    if (file.strategy !== 'full_review') continue
+
+    if (file.oldContent) {
+      const symbols = extractExportedSymbols(file.oldContent, file.filePath)
+      for (const sym of symbols) {
+        oldSymbols.set(`${file.filePath}:${sym.symbolName}`, sym)
+      }
+    }
+
+    if (file.newContent) {
+      const symbols = extractExportedSymbols(file.newContent, file.filePath)
+      for (const sym of symbols) {
+        newSymbols.set(`${file.filePath}:${sym.symbolName}`, sym)
+      }
+    }
+  }
+
+  // 检测 MOVE：旧文件有、新文件没有 → 检查是否出现在其他新文件中
+  for (const [key, oldSym] of oldSymbols) {
+    if (!newSymbols.has(key)) {
+      // 该符号在原文件中消失了，检查是否出现在其他文件中
+      for (const [newKey, newSym] of newSymbols) {
+        if (newSym.symbolName === oldSym.symbolName && newSym.filePath !== oldSym.filePath) {
+          // 找到 MOVE！
+          const targetFile = dehydratedResults.find((f) => f.filePath === newSym.filePath)
+          if (targetFile) {
+            if (!targetFile.astActions) targetFile.astActions = []
+
+            // 检查是否已有 MOVE_SYMBOL（避免重复）
+            const alreadyMoved = targetFile.astActions.some(
+              (a) => a.actionType === 'MOVE_SYMBOL' && a.symbolName === oldSym.symbolName,
+            )
+            if (alreadyMoved) continue
+
+            // 提取 Import/Export 上下文
+            const oldImports = oldSym.imports.map((i) => `import { ${i.name} } from '${i.from}'`)
+            const newImports = newSym.imports.map((i) => `import { ${i.name} } from '${i.from}'`)
+            const oldExports = oldSym.exports.length > 0 ? `export { ${oldSym.exports.join(', ')} }` : ''
+            const newExports = newSym.exports.length > 0 ? `export { ${newSym.exports.join(', ')} }` : ''
+
+            targetFile.astActions.push({
+              actionType: 'MOVE_SYMBOL',
+              symbolName: oldSym.symbolName,
+              symbolKind: oldSym.symbolKind,
+              signatureBefore: `${oldSym.filePath}: ${oldSym.signature}`,
+              signatureAfter: `${newSym.filePath}: ${newSym.signature}`,
+              moveContext: {
+                fromPath: oldSym.filePath,
+                toPath: newSym.filePath,
+                isExportChanged: oldExports !== newExports,
+              },
+              fanOutCount: 0,
+              isBreakingCandidate: true, // 跨文件移动默认标记为破坏性变更候选
+            })
+
+            console.log(`[L2 MOVE] ${oldSym.symbolName}: ${oldSym.filePath} → ${newSym.filePath}`)
+            break
+          }
+        }
+      }
+    }
+  }
 }
 
 /**
@@ -510,6 +673,9 @@ export function dehydrateFiles(filteredFiles: FilteredFile[]): DehydratedFile[] 
       })
     }
   }
+
+  // 跨文件 MOVE 检测
+  detectCrossFileMoves(filteredFiles, results)
 
   return results
 }
