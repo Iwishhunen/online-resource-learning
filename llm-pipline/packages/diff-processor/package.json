@@ -16,7 +16,8 @@
     "dev": "tsc --watch"
   },
   "dependencies": {
-    "@review/shared": "workspace:*"
+    "@review/shared": "workspace:*",
+    "@vue/compiler-sfc": "^3.5.40"
   },
   "devDependencies": {
     "typescript": "^5.9.3"

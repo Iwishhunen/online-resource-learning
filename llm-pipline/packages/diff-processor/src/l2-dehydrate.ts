@@ -1,5 +1,6 @@
 import ts from 'typescript'
 import crypto from 'node:crypto'
+import { parse as parseVue } from '@vue/compiler-sfc'
 import type { FilteredFile, DehydratedFile, AstAction, VueAnalysis, SymbolKind, AstActionType } from '@review/shared'
 
 /**
@@ -601,13 +602,28 @@ function compressVueTemplate(template: string): string {
 }
 
 function extractVueScript(content: string): string {
-  const scriptMatch = content.match(/<script[^>]*>([\s\S]*)<\/script>/)
-  return scriptMatch ? scriptMatch[1] : ''
+  try {
+    const { descriptor } = parseVue(content)
+    return descriptor.script?.content || descriptor.scriptSetup?.content || ''
+  } catch {
+    console.warn('[Vue] @vue/compiler-sfc 解析失败，回退到正则')
+    const scriptMatch = content.match(/<script[^>]*>([\s\S]*)<\/script>/)
+    return scriptMatch ? scriptMatch[1] : ''
+  }
 }
 
 function extractVueTemplate(content: string): string {
-  const templateMatch = content.match(/<template>([\s\S]*)<\/template>/)
-  return templateMatch ? templateMatch[0] : ''
+  try {
+    const { descriptor } = parseVue(content)
+    if (descriptor.template) {
+      return `<template>${descriptor.template.content}</template>`
+    }
+    return ''
+  } catch {
+    console.warn('[Vue] @vue/compiler-sfc 解析失败，回退到正则')
+    const templateMatch = content.match(/<template>([\s\S]*)<\/template>/)
+    return templateMatch ? templateMatch[0] : ''
+  }
 }
 
 function processVueFile(file: FilteredFile): VueAnalysis {
