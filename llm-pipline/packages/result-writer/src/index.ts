@@ -40,14 +40,87 @@ export async function createGitLabComment(
   baseSha: string,
   headSha: string,
 ): Promise<boolean> {
-  // 当前为占位实现
-  // TODO: 通过 APIHub 连接器调用 GitLab API
-  console.log(`[GitLab] 创建评论: ${comment.filePath}:${comment.line} - [${comment.severity}] ${comment.comment}`)
+  try {
+    // 先尝试创建行内评论（Inline Comment）
+    const url = `${config.baseUrl}/api/v4/projects/${config.projectId}/merge_requests/${config.mergeRequestIid}/discussions`
+    const body: any = {
+      body: formatComment(comment),
+    }
 
-  // 模拟 API 调用
-  await new Promise((resolve) => setTimeout(resolve, 200))
+    // 如果有精确行号，尝试添加 position 信息
+    if (comment.line > 0) {
+      body.position = {
+        base_sha: baseSha,
+        head_sha: headSha,
+        start_sha: baseSha,
+        new_path: comment.filePath,
+        new_line: comment.line,
+        position_type: 'text',
+      }
+    }
 
-  return true
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'PRIVATE-TOKEN': config.accessToken,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    })
+
+    if (!response.ok) {
+      const errText = await response.text()
+      // 如果行内评论失败（如缺少 line_code），回退到 MR 全局评论
+      if (comment.line > 0) {
+        console.log(`[GitLab] 行内评论失败，回退到全局评论: ${comment.filePath}:${comment.line}`)
+        return await createGitLabNote(config, comment)
+      }
+      console.error(`[GitLab] 评论失败 [${response.status}]: ${errText}`)
+      return false
+    }
+
+    console.log(`[GitLab] 行内评论成功: ${comment.filePath}:${comment.line}`)
+    return true
+  } catch (err) {
+    console.error(`[GitLab] 评论异常:`, err)
+    return false
+  }
+}
+
+/**
+ * 创建 MR 全局评论（非行内，作为 fallback）
+ */
+async function createGitLabNote(
+  config: GitLabConfig,
+  comment: ReviewComment,
+): Promise<boolean> {
+  try {
+    const url = `${config.baseUrl}/api/v4/projects/${config.projectId}/merge_requests/${config.mergeRequestIid}/notes`
+    const body = {
+      body: formatComment(comment),
+    }
+
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'PRIVATE-TOKEN': config.accessToken,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    })
+
+    if (!response.ok) {
+      const errText = await response.text()
+      console.error(`[GitLab] 全局评论失败 [${response.status}]: ${errText}`)
+      return false
+    }
+
+    console.log(`[GitLab] 全局评论成功: ${comment.filePath}:${comment.line}`)
+    return true
+  } catch (err) {
+    console.error(`[GitLab] 全局评论异常:`, err)
+    return false
+  }
 }
 
 /**

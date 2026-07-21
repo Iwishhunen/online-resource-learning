@@ -113,8 +113,8 @@ export async function getUpstreamPackages(changedPackage: string): Promise<strin
       // pnpm 在 Windows 上是 .cmd 文件，需用 execSync 带 shell 执行
       // 但参数已做 sanitizeShellArg 白名单过滤，安全可控
       const output = execSync(
-        `pnpm ls --depth Infinity --filter "...${safePkg}" --json 2>nul`,
-        { encoding: 'utf-8', timeout: 10000, stdio: 'pipe', shell: true },
+        `pnpm ls --depth Infinity --filter "...${safePkg}" --json 2>/dev/null`,
+        { encoding: 'utf-8', timeout: 10000, stdio: 'pipe', shell: 'bash' },
       ).trim()
 
       if (output) {
