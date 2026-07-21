@@ -3,33 +3,23 @@ import type { ReviewComment } from '@review/shared'
 /**
  * LLM 客户端
  *
- * 支持两种模式：
- * 1. DeepSeek V3 直连（推荐）— 直接调用 DeepSeek API
- * 2. 兼容 OpenAI 格式的任意 API（可配置 endpoint）
+ * 支持兼容 OpenAI 格式的任意 API（DeepSeek、MiMo、通义千问等）
  */
 
 // 读取配置（优先环境变量，有默认值）
 const config = {
-  // DeepSeek 官方 API
-  // 官网: https://platform.deepseek.com
   endpoint: process.env.LLM_API_ENDPOINT || 'https://api.deepseek.com',
   apiKey: process.env.LLM_API_KEY || '',
   model: process.env.LLM_MODEL || 'deepseek-chat',
-  // 审查场景用低温度，确保输出稳定
   temperature: 0.1,
 }
 
 /**
  * 调用 LLM 进行代码审查
- *
- * @param systemPrompt - 完整的 System Prompt
- * @returns 解析后的审查评论数组
  */
 export async function reviewWithLLM(systemPrompt: string): Promise<ReviewComment[]> {
-  // 检查是否已配置 API Key
   if (!config.apiKey) {
-    console.warn('[LLM] ⚠️ 未配置 API Key，返回模拟空结果')
-    console.warn('[LLM] 请设置环境变量 LLM_API_KEY 或 LLM_API_ENDPOINT')
+    console.warn('[LLM] ⚠️ 未配置 API Key，跳过 LLM 调用')
     return []
   }
 
@@ -47,69 +37,145 @@ export async function reviewWithLLM(systemPrompt: string): Promise<ReviewComment
       body: JSON.stringify({
         model: config.model,
         messages: [
-          {
-            role: 'system',
-            content: systemPrompt,
-          },
-          {
-            role: 'user',
-            content: '请对以上代码变更进行审查，输出 JSON 格式的审查结果。',
-          },
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: '请对以上代码变更进行审查，只输出 JSON 格式的审查结果。' },
         ],
         temperature: config.temperature,
         max_tokens: 4096,
-        // 强制 JSON 格式输出（DeepSeek 支持）
-        response_format: { type: 'json_object' },
       }),
     })
 
     if (!response.ok) {
       const errorText = await response.text()
-      throw new Error(`API 调用失败 [${response.status}]: ${errorText}`)
+      console.error(`[LLM] API 调用失败 [${response.status}]: ${errorText}`)
+      return []
     }
 
     const data: any = await response.json()
-    const content = data.choices?.[0]?.message?.content || '[]'
+    const rawContent = data.choices?.[0]?.message?.content || ''
 
-    // 解析 JSON 输出
-    const parsed = JSON.parse(content)
-    const comments = validateAndMap(parsed)
+    console.log(`[LLM] 原始响应长度: ${rawContent.length} 字符`)
 
-    console.log(`[LLM] 审查完成: ${comments.length} 条评论`)
+    // 尝试从响应中提取 JSON
+    const comments = parseLLMResponse(rawContent)
+    console.log(`[LLM] 解析结果: ${comments.length} 条有效评论`)
+
     return comments
   } catch (err) {
     console.error('[LLM] 调用出错:', err)
-    // 出错时返回空结果，不阻塞整个 Pipeline
     return []
   }
 }
 
 /**
- * 校验并映射 LLM 返回结果
+ * 解析 LLM 响应，支持多种输出格式
  */
-function validateAndMap(json: any): ReviewComment[] {
-  if (!Array.isArray(json)) {
-    // 有时模型会直接把结果放在一个对象里
-    if (json.reviews && Array.isArray(json.reviews)) {
-      json = json.reviews
+function parseLLMResponse(content: string): ReviewComment[] {
+  if (!content || content.trim() === '') {
+    console.warn('[LLM] 响应为空')
+    return []
+  }
+
+  let json: any
+
+  try {
+    // 尝试直接解析
+    json = JSON.parse(content)
+  } catch {
+    // 尝试从 Markdown 代码块中提取 JSON
+    const jsonMatch = content.match(/```(?:json)?\s*([\s\S]*?)```/)
+    if (jsonMatch) {
+      try {
+        json = JSON.parse(jsonMatch[1].trim())
+      } catch {
+        console.warn('[LLM] 无法从代码块中解析 JSON')
+        return []
+      }
     } else {
-      console.warn('[LLM] 输出格式不是数组，跳过')
-      return []
+      // 尝试查找 JSON 数组
+      const arrayMatch = content.match(/\[[\s\S]*\]/)
+      if (arrayMatch) {
+        try {
+          json = JSON.parse(arrayMatch[0])
+        } catch {
+          console.warn('[LLM] 无法从响应中提取 JSON 数组')
+          return []
+        }
+      } else {
+        console.warn('[LLM] 响应中未找到 JSON 内容')
+        return []
+      }
     }
   }
 
-  return json
-    .filter((item: any) => {
-      return item.file_path && item.line && item.severity && item.comment
-    })
-    .map((item: any) => ({
-      filePath: item.file_path,
-      line: item.line,
-      severity: item.severity as ReviewComment['severity'],
-      category: item.category || '边界缺失',
-      comment: item.comment,
-      suggestionCode: item.suggestion_code || '',
-    }))
+  // 标准化为数组
+  let items: any[] = []
+  if (Array.isArray(json)) {
+    items = json
+  } else if (json.reviews && Array.isArray(json.reviews)) {
+    items = json.reviews
+  } else if (json.comments && Array.isArray(json.comments)) {
+    items = json.comments
+  } else if (json.issues && Array.isArray(json.issues)) {
+    items = json.issues
+  } else {
+    // 可能是单个对象，包裹成数组
+    const keys = Object.keys(json)
+    if (keys.length > 0 && typeof json[keys[0]] === 'object') {
+      // 找第一个数组字段
+      for (const key of keys) {
+        if (Array.isArray(json[key])) {
+          items = json[key]
+          break
+        }
+      }
+    }
+  }
+
+  if (items.length === 0) {
+    console.log('[LLM] 模型认为无审查问题，返回空结果')
+    return []
+  }
+
+  // 映射字段名（兼容多种命名风格）
+  return items.map((item: any) => ({
+    filePath: item.file_path || item.filePath || item.path || item.file || item.filename || '',
+    line: item.line || item.line_number || item.lineno || item.start_line || 0,
+    severity: mapSeverity(item.severity || item.level || item.type || item.rating || 'Medium'),
+    category: mapCategory(item.category || item.cat || item.kind || item.type || '边界缺失'),
+    comment: item.comment || item.message || item.issue || item.detail || item.suggestion || item.description || item.title || '',
+    suggestionCode: item.suggestion_code || item.suggestionCode || item.code || item.fix || item.recommendation || '',
+  })).filter((item) => {
+    // 至少要有评论内容
+    if (!item.comment) return false
+    // 如果没有文件路径，统一标记为 "general"
+    if (!item.filePath) item.filePath = 'general'
+    return true
+  })
+}
+
+/**
+ * 标准化严重程度
+ */
+function mapSeverity(val: string): 'High' | 'Medium' {
+  const lower = (val || '').toLowerCase()
+  if (['high', 'critical', 'blocker', 'error', 'bug', '严重', '紧急'].includes(lower)) {
+    return 'High'
+  }
+  return 'Medium'
+}
+
+/**
+ * 标准化审查类别
+ */
+function mapCategory(val: string): ReviewComment['category'] {
+  const lower = (val || '').toLowerCase()
+  if (lower.includes('并发') || lower.includes('race') || lower.includes('thread')) return '并发竞争'
+  if (lower.includes('内存') || lower.includes('leak') || lower.includes('memory')) return '内存泄漏'
+  if (lower.includes('边界') || lower.includes('null') || lower.includes('undefined') || lower.includes('edge')) return '边界缺失'
+  if (lower.includes('兼容') || lower.includes('break') || lower.includes('compat')) return '向下兼容性'
+  if (lower.includes('安全') || lower.includes('security') || lower.includes('xss') || lower.includes('sql')) return '安全漏洞'
+  return '边界缺失'
 }
 
 /**
