@@ -6,41 +6,46 @@ import type { ReviewComment } from '@review/shared'
  * 支持兼容 OpenAI 格式的任意 API（DeepSeek、MiMo、通义千问等）
  */
 
-// 读取配置（优先环境变量，有默认值）
-const config = {
-  endpoint: process.env.LLM_API_ENDPOINT || 'https://api.deepseek.com',
-  apiKey: process.env.LLM_API_KEY || '',
-  model: process.env.LLM_MODEL || 'deepseek-chat',
-  temperature: 0.1,
+/**
+ * 获取 LLM 配置（动态读取 process.env，支持运行时变更）
+ */
+function getConfig() {
+  return {
+    endpoint: process.env.LLM_API_ENDPOINT || 'https://api.deepseek.com',
+    apiKey: process.env.LLM_API_KEY || '',
+    model: process.env.LLM_MODEL || 'deepseek-chat',
+    temperature: 0.1,
+  }
 }
 
 /**
  * 调用 LLM 进行代码审查
  */
 export async function reviewWithLLM(systemPrompt: string): Promise<ReviewComment[]> {
-  if (!config.apiKey) {
+  const cfg = getConfig()
+  if (!cfg.apiKey) {
     console.warn('[LLM] ⚠️ 未配置 API Key，跳过 LLM 调用')
     return []
   }
 
-  console.log(`[LLM] 调用模型: ${config.model}`)
-  console.log(`[LLM] 接口地址: ${config.endpoint}`)
+  console.log(`[LLM] 调用模型: ${cfg.model}`)
+  console.log(`[LLM] 接口地址: ${cfg.endpoint}`)
   console.log(`[LLM] System Prompt 长度: ${systemPrompt.length} 字符`)
 
   try {
-    const response = await fetch(`${config.endpoint}/v1/chat/completions`, {
+    const response = await fetch(`${cfg.endpoint}/v1/chat/completions`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${config.apiKey}`,
+        Authorization: `Bearer ${cfg.apiKey}`,
       },
       body: JSON.stringify({
-        model: config.model,
+        model: cfg.model,
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: '请对以上代码变更进行审查，只输出 JSON 格式的审查结果。' },
         ],
-        temperature: config.temperature,
+        temperature: cfg.temperature,
         max_tokens: 4096,
       }),
     })
@@ -185,14 +190,15 @@ export async function testConnection(): Promise<{
   ok: boolean
   message: string
 }> {
-  if (!config.apiKey) {
+  const cfg = getConfig()
+  if (!cfg.apiKey) {
     return { ok: false, message: '未配置 API Key，请设置 LLM_API_KEY 环境变量' }
   }
 
   try {
-    const response = await fetch(`${config.endpoint}/v1/models`, {
+    const response = await fetch(`${cfg.endpoint}/v1/models`, {
       headers: {
-        Authorization: `Bearer ${config.apiKey}`,
+        Authorization: `Bearer ${cfg.apiKey}`,
       },
     })
 
