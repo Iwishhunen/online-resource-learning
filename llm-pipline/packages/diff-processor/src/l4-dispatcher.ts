@@ -110,13 +110,44 @@ export function buildSkeletonPayload(
     }
   }
 
-  // 构建依赖图（简化版）
+  // 构建依赖图：通过 import 语句检测文件间依赖
   const nodes = dehydratedFiles.map((f) => f.filePath)
   const edges: SkeletonPayload['dependencyGraph']['edges'] = []
+  const circularDeps: Array<[string, string]> = []
 
-  // 简单实现：检测 import 语句建立边
-  // 完整版应使用 TypeScript Compiler API 做精确的依赖分析
-  // 当前只做占位
+  // 遍历每个文件的 AST 操作，提取 import 依赖
+  for (const file of dehydratedFiles) {
+    const actions = file.astActions || []
+    for (const action of actions) {
+      // 从 signature 中提取 import 引用
+      const sigText = action.signatureAfter || action.signatureBefore
+      const importMatches = sigText.matchAll(/from\s+['"]([^'"]+)['"]/g)
+      for (const match of importMatches) {
+        const imported = match[1]
+        // 找到本地文件引用（非 node_modules）
+        if (imported.startsWith('.')) {
+          // 将相对路径转为文件路径
+          const dir = file.filePath.split('/').slice(0, -1).join('/')
+          const resolvedPath = resolveImportPath(dir, imported)
+          if (resolvedPath && nodes.includes(resolvedPath)) {
+            edges.push({
+              from: file.filePath,
+              to: resolvedPath,
+              importedNames: [action.symbolName],
+            })
+          }
+        }
+      }
+    }
+  }
+
+  // 环检测：检查是否有互相依赖
+  const edgeSet = new Set(edges.map((e) => `${e.from}->${e.to}`))
+  for (const edge of edges) {
+    if (edgeSet.has(`${edge.to}->${edge.from}`)) {
+      circularDeps.push([edge.from, edge.to])
+    }
+  }
 
   return {
     metadata: {
@@ -128,9 +159,36 @@ export function buildSkeletonPayload(
     dependencyGraph: {
       nodes,
       edges,
-      circularDependenciesDetected: [],
+      circularDependenciesDetected: circularDeps,
     },
   }
+}
+
+/**
+ * 解析相对导入路径为文件路径
+ */
+function resolveImportPath(dir: string, importPath: string): string {
+  // 处理 ./ 和 ../
+  const parts = dir ? dir.split('/') : []
+  const importParts = importPath.split('/')
+
+  for (const part of importParts) {
+    if (part === '.') continue
+    if (part === '..') {
+      parts.pop()
+    } else {
+      parts.push(part)
+    }
+  }
+
+  // 尝试常见扩展名
+  const basePath = parts.join('/')
+  const extensions = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.vue']
+  for (const ext of extensions) {
+    const candidate = `${basePath}${ext}`
+    return candidate
+  }
+  return basePath
 }
 
 /**
