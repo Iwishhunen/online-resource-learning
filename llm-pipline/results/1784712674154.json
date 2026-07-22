@@ -1,0 +1,21 @@
+{
+  "id": "1784712674154",
+  "createdAt": "2026-07-22T09:31:14.154Z",
+  "input": {
+    "repoName": "s_zhuhuinan/online-resource-learning",
+    "sourceBranch": "test-webhook-20260721",
+    "targetBranch": "main",
+    "commitMessage": "test: add vulnerable code for AI review testing",
+    "title": "测试 AI Code Review 自动审查"
+  },
+  "stats": {
+    "totalFiles": 1,
+    "reviewedFiles": 1,
+    "discardedFiles": 0,
+    "commentCount": 0,
+    "highCount": 0,
+    "mediumCount": 0,
+    "elapsed": 5763
+  },
+  "comments": []
+}

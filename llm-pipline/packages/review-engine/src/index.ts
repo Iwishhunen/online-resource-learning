@@ -7,7 +7,8 @@
 export { loadRulesFile, matchRulesForFile } from './rules-loader.js'
 export type { ReviewRule } from '@review/shared'
 
-export { buildMasterPrompt, validateReviewOutput } from './prompt-builder.js'
+export { buildMasterPrompt, validateReviewOutput, validateStructuredOutput, toReviewComments } from './prompt-builder.js'
+export type { StructuredReviewOutput } from '@review/shared'
 export type { ReviewComment } from '@review/shared'
 
 export { reviewWithLLM, testConnection } from './llm-client.js'

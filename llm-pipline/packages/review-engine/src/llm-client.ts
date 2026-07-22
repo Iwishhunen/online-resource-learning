@@ -82,11 +82,11 @@ function getConfig() {
 /**
  * 调用 LLM 进行代码审查
  */
-export async function reviewWithLLM(systemPrompt: string): Promise<ReviewComment[]> {
+export async function reviewWithLLM(systemPrompt: string): Promise<unknown> {
   const cfg = getConfig()
   if (!cfg.apiKey) {
     console.warn('[LLM] ⚠️ 未配置 API Key，跳过 LLM 调用')
-    return []
+    return null
   }
 
   console.log(`[LLM] 调用模型: ${cfg.model}`)
@@ -114,7 +114,7 @@ export async function reviewWithLLM(systemPrompt: string): Promise<ReviewComment
     if (!response.ok) {
       const errorText = await response.text()
       console.error(`[LLM] API 调用失败 [${response.status}]: ${errorText}`)
-      return []
+      return null
     }
 
     const data = (await response.json()) as LLMResponse
@@ -122,19 +122,66 @@ export async function reviewWithLLM(systemPrompt: string): Promise<ReviewComment
 
     console.log(`[LLM] 原始响应长度: ${rawContent.length} 字符`)
 
-    // 尝试从响应中提取 JSON
-    const comments = parseLLMResponse(rawContent)
-    console.log(`[LLM] 解析结果: ${comments.length} 条有效评论`)
+    // 尝试解析 JSON
+    const parsed = parseRawJSON(rawContent)
+    if (parsed) {
+      const obj = parsed as Record<string, unknown>
+      const issueCount = Array.isArray(obj.issues) ? obj.issues.length : 
+                         Array.isArray(parsed) ? parsed.length : 0
+      console.log(`[LLM] 解析结果: ${issueCount} 条问题`)
+    }
+    return parsed
 
-    return comments
   } catch (err) {
     console.error('[LLM] 调用出错:', err)
-    return []
+    return null
   }
 }
 
 /**
- * 解析 LLM 响应，支持多种输出格式
+ * 解析 LLM 原始响应为 JSON 对象（用于 StructuredReviewOutput）
+ */
+function parseRawJSON(content: string): unknown {
+  if (!content || content.trim() === '') {
+    console.warn('[LLM] 响应为空')
+    return null
+  }
+
+  // 尝试直接解析
+  try {
+    return JSON.parse(content)
+  } catch { /* 继续 */ }
+
+  // 尝试从 Markdown 代码块中提取
+  const jsonMatch = content.match(/```(?:json)?\s*([\s\S]*?)```/)
+  if (jsonMatch) {
+    try {
+      return JSON.parse(jsonMatch[1].trim())
+    } catch { /* 继续 */ }
+  }
+
+  // 尝试查找 JSON 数组
+  const arrayMatch = content.match(/\[[\s\S]*\]/)
+  if (arrayMatch) {
+    try {
+      return JSON.parse(arrayMatch[0])
+    } catch { /* 继续 */ }
+  }
+
+  // 尝试查找 JSON 对象
+  const objMatch = content.match(/\{[\s\S]*\}/)
+  if (objMatch) {
+    try {
+      return JSON.parse(objMatch[0])
+    } catch { /* 继续 */ }
+  }
+
+  console.warn('[LLM] 无法解析 JSON 响应')
+  return null
+}
+
+/**
+ * 解析 LLM 响应，支持多种输出格式（旧版兼容）
  */
 function parseLLMResponse(content: string): ReviewComment[] {
   if (!content || content.trim() === '') {

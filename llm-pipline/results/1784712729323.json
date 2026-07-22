@@ -1,0 +1,30 @@
+{
+  "id": "1784712729323",
+  "createdAt": "2026-07-22T09:32:09.323Z",
+  "input": {
+    "repoName": "test-repo",
+    "sourceBranch": "feature/auth",
+    "targetBranch": "main",
+    "commitMessage": "feat: add user authentication",
+    "title": "新增用户认证"
+  },
+  "stats": {
+    "totalFiles": 1,
+    "reviewedFiles": 1,
+    "discardedFiles": 0,
+    "commentCount": 1,
+    "highCount": 1,
+    "mediumCount": 0,
+    "elapsed": 14086
+  },
+  "comments": [
+    {
+      "filePath": "src/auth.ts",
+      "line": 2,
+      "severity": "High",
+      "category": "安全漏洞",
+      "comment": "SQL 注入风险：使用模板字符串直接拼接用户输入（user 和 pass）到 SQL 查询中，未进行任何转义或参数化处理，攻击者可构造恶意输入窃取或篡改数据。同时密码以明文形式在 SQL 中出现，未做哈希处理，不符合安全存储规范。",
+      "suggestionCode": "const query = 'SELECT * FROM users WHERE name = ? AND pass = ?'\nconst result = db.query(query, [user, hashPassword(pass)])\nreturn result"
+    }
+  ]
+}
