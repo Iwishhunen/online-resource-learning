@@ -1,5 +1,42 @@
 import type { ReviewComment } from '@review/shared'
 
+/** DeepSeek API 响应结构 */
+interface LLMResponse {
+  choices: Array<{ message: { content: string } }>
+}
+
+/** 解析后的审查项（原始格式） */
+interface ReviewItem {
+  file_path?: string
+  filePath?: string
+  path?: string
+  file?: string
+  filename?: string
+  line?: number
+  line_number?: number
+  lineno?: number
+  start_line?: number
+  severity?: string
+  level?: string
+  type?: string
+  rating?: string
+  category?: string
+  cat?: string
+  kind?: string
+  comment?: string
+  message?: string
+  description?: string
+  issue?: string
+  detail?: string
+  suggestion?: string
+  title?: string
+  suggestion_code?: string
+  suggestionCode?: string
+  code?: string
+  fix?: string
+  recommendation?: string
+}
+
 /**
  * LLM 客户端
  *
@@ -80,7 +117,7 @@ export async function reviewWithLLM(systemPrompt: string): Promise<ReviewComment
       return []
     }
 
-    const data: any = await response.json()
+    const data = (await response.json()) as LLMResponse
     const rawContent = data.choices?.[0]?.message?.content || ''
 
     console.log(`[LLM] 原始响应长度: ${rawContent.length} 字符`)
@@ -105,28 +142,21 @@ function parseLLMResponse(content: string): ReviewComment[] {
     return []
   }
 
-  let json: any
+  let json: unknown
 
   try {
-    // 尝试直接解析
     json = JSON.parse(content)
   } catch {
-    // 尝试从 Markdown 代码块中提取 JSON
     const jsonMatch = content.match(/```(?:json)?\s*([\s\S]*?)```/)
     if (jsonMatch) {
-      try {
-        json = JSON.parse(jsonMatch[1].trim())
-      } catch {
+      try { json = JSON.parse(jsonMatch[1].trim()) } catch {
         console.warn('[LLM] 无法从代码块中解析 JSON')
         return []
       }
     } else {
-      // 尝试查找 JSON 数组
       const arrayMatch = content.match(/\[[\s\S]*\]/)
       if (arrayMatch) {
-        try {
-          json = JSON.parse(arrayMatch[0])
-        } catch {
+        try { json = JSON.parse(arrayMatch[0]) } catch {
           console.warn('[LLM] 无法从响应中提取 JSON 数组')
           return []
         }
@@ -137,26 +167,19 @@ function parseLLMResponse(content: string): ReviewComment[] {
     }
   }
 
-  // 标准化为数组
-  let items: any[] = []
-  if (Array.isArray(json)) {
-    items = json
-  } else if (json.reviews && Array.isArray(json.reviews)) {
-    items = json.reviews
-  } else if (json.comments && Array.isArray(json.comments)) {
-    items = json.comments
-  } else if (json.issues && Array.isArray(json.issues)) {
-    items = json.issues
-  } else {
-    // 可能是单个对象，包裹成数组
-    const keys = Object.keys(json)
-    if (keys.length > 0 && typeof json[keys[0]] === 'object') {
-      // 找第一个数组字段
-      for (const key of keys) {
-        if (Array.isArray(json[key])) {
-          items = json[key]
-          break
-        }
+  const obj = json as Record<string, unknown> | unknown[]
+  let items: unknown[] = []
+
+  if (Array.isArray(obj)) {
+    items = obj
+  } else if (typeof obj === 'object' && obj !== null) {
+    const map = obj as Record<string, unknown>
+    if (Array.isArray(map.reviews)) items = map.reviews
+    else if (Array.isArray(map.comments)) items = map.comments
+    else if (Array.isArray(map.issues)) items = map.issues
+    else {
+      for (const key of Object.keys(map)) {
+        if (Array.isArray(map[key])) { items = map[key]; break }
       }
     }
   }
@@ -167,14 +190,17 @@ function parseLLMResponse(content: string): ReviewComment[] {
   }
 
   // 映射字段名（兼容多种命名风格）
-  return items.map((item: any) => ({
-    filePath: item.file_path || item.filePath || item.path || item.file || item.filename || '',
-    line: item.line || item.line_number || item.lineno || item.start_line || 0,
-    severity: mapSeverity(item.severity || item.level || item.type || item.rating || 'Medium'),
-    category: mapCategory(item.category || item.cat || item.kind || item.type || '边界缺失'),
-    comment: item.comment || item.message || item.issue || item.detail || item.suggestion || item.description || item.title || '',
-    suggestionCode: item.suggestion_code || item.suggestionCode || item.code || item.fix || item.recommendation || '',
-  })).filter((item) => {
+  return items.map((item: unknown) => {
+    const r = item as ReviewItem
+    return ({
+      filePath: r.file_path || r.filePath || r.path || r.filename || '',
+      line: r.line ?? r.line_number ?? r.lineno ?? 0,
+      severity: mapSeverity(r.severity || r.level || r.type || 'Medium'),
+      category: mapCategory(r.category || r.cat || r.kind || '边界缺失'),
+      comment: r.comment || r.message || r.description || r.issue || r.detail || r.suggestion || r.title || '',
+      suggestionCode: r.suggestion_code || r.suggestionCode || r.code || r.fix || r.recommendation || '',
+    })
+  }).filter((item) => {
     // 至少要有评论内容
     if (!item.comment) return false
     // 如果没有文件路径，统一标记为 "general"
@@ -227,13 +253,14 @@ export async function testConnection(): Promise<{
     })
 
     if (response.ok) {
-      const data: any = await response.json()
-      const models = data.data?.map((m: any) => m.id).join(', ') || '未知'
+      const data = (await response.json()) as { data?: Array<{ id: string }> }
+      const models = data.data?.map((m) => m.id).join(', ') || '未知'
       return { ok: true, message: `连接成功！可用模型: ${models}` }
     } else {
       return { ok: false, message: `连接失败: ${response.status} ${response.statusText}` }
     }
-  } catch (err: any) {
-    return { ok: false, message: `连接失败: ${err.message}` }
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err)
+    return { ok: false, message: `连接失败: ${msg}` }
   }
 }

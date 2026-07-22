@@ -43,7 +43,7 @@ export async function createGitLabComment(
   try {
     // 先尝试创建行内评论（Inline Comment）
     const url = `${config.baseUrl}/api/v4/projects/${config.projectId}/merge_requests/${config.mergeRequestIid}/discussions`
-    const body: any = {
+    const body: Record<string, unknown> = {
       body: formatComment(comment),
     }
 

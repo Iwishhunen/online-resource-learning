@@ -23,6 +23,6 @@ try {
   console.log(`[dotenv] 已加载 ${envPath}`)
   console.log(`[dotenv] LLM_API_KEY=${process.env.LLM_API_KEY ? '已设置' : '未设置'}`)
   console.log(`[dotenv] LLM_MODEL=${process.env.LLM_MODEL || '未设置'}`)
-} catch (e) {
+} catch {
   // .env 文件不存在则不处理
 }

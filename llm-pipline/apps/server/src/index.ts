@@ -2,7 +2,6 @@ import './dotenv.js'
 import Koa from 'koa'
 import bodyParser from 'koa-bodyparser'
 import Router from 'koa-router'
-import crypto from 'node:crypto'
 import { config } from './config.js'
 import { runPipeline } from './pipeline.js'
 import { testConnection } from '@review/review-engine'
@@ -121,7 +120,12 @@ router.post('/webhook/gitlab', async (ctx) => {
   }
 
   const event = ctx.headers['x-gitlab-event']
-  const body = ctx.request.body as any
+  interface GitLabBody {
+    project?: { path_with_namespace?: string; id?: number }
+    object_attributes?: { source_branch?: string; target_branch?: string; last_commit?: { message?: string }; title?: string; iid?: number }
+  }
+  const body = ctx.request.body as GitLabBody
+  const mr = body.object_attributes
 
   // 仅处理 Merge Request Hook
   if (event !== 'Merge Request Hook') {
@@ -129,7 +133,6 @@ router.post('/webhook/gitlab', async (ctx) => {
     return
   }
 
-  const mr = body.object_attributes
   if (!mr) {
     ctx.status = 400
     ctx.body = { error: '缺少 object_attributes' }
@@ -166,7 +169,7 @@ router.post('/webhook/gitlab', async (ctx) => {
 /**
  * 输入消毒：移除不可见控制字符，限制长度
  */
-function sanitizeInput(input: any): string {
+function sanitizeInput(input: unknown): string {
   if (typeof input !== 'string') return String(input || '')
   return input.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '').trim()
 }
@@ -188,7 +191,17 @@ function sanitizeForPrompt(input: string): string {
  * 带输入 Schema 校验防止恶意 payload
  */
 router.post('/review/run', async (ctx) => {
-  const body = ctx.request.body as any
+  interface ReviewBody {
+    repoName?: string
+    sourceBranch?: string
+    targetBranch?: string
+    commitMessage?: string
+    title?: string
+    files?: Array<{ filePath?: string; extension?: string; oldContent?: string; newContent?: string; status?: string }>
+    mergeRequestIid?: number
+    projectId?: number
+  }
+  const body = ctx.request.body as ReviewBody
 
   // 输入校验
   if (!body || typeof body !== 'object') {
@@ -219,15 +232,15 @@ router.post('/review/run', async (ctx) => {
     targetBranch: sanitizeInput(body.targetBranch || ''),
     commitMessage: sanitizeForPrompt(sanitizeInput(body.commitMessage || '')),
     title: sanitizeInput(body.title || '').slice(0, 200),
-    files: body.files.slice(0, 500).map((f: any) => ({
-      filePath: sanitizeInput(f.filePath || '').slice(0, 500),
+    files: (body.files || []).slice(0, 500).map((f) => ({
+      filePath: sanitizeInput(f.filePath).slice(0, 500),
       extension: sanitizeInput(f.extension || ''),
       oldContent: typeof f.oldContent === 'string' ? f.oldContent.slice(0, 10000) : null,
       newContent: typeof f.newContent === 'string' ? f.newContent.slice(0, 10000) : null,
-      status: sanitizeInput(f.status || 'modified'),
+      status: (sanitizeInput(f.status || 'modified') as FileDiff['status']),
     })),
-    mergeRequestIid: body.mergeRequestIid || undefined,
-    projectId: body.projectId || undefined,
+    mergeRequestIid: body.mergeRequestIid,
+    projectId: body.projectId,
   }
 
   console.log(`[Manual] 手动触发审查: ${input.repoName}`)
@@ -331,7 +344,7 @@ app.listen(config.port, () => {
       riskLevel: 'High',
       contextSnippets: '',
       activeRules: [],
-      reviewPayload: { metadata: { repoName: 'sample', sourceBranch: '', targetBranch: '', totalFilesChanged: 0, totalSemanticActions: 0, changeIntensity: 'DAILY_PATCH' }, batchContext: { aggregatedPatterns: [], developerProvidedIntent: '', riskFocus: '' }, fileChanges: [] } as any,
+      reviewPayload: { metadata: { repoName: 'sample', sourceBranch: '', targetBranch: '', totalFilesChanged: 0, totalSemanticActions: 0, changeIntensity: 'DAILY_PATCH' }, batchContext: { aggregatedPatterns: [], developerProvidedIntent: '', riskFocus: '' }, fileChanges: [] },
       tierInstruction: '标准审查模式',
     })
     savePromptVersion(samplePrompt, '服务启动时自动保存')

@@ -80,7 +80,7 @@ ${tierInstruction}
  * 校验 LLM 返回的 JSON 是否符合 ReviewComment 格式
  * 兼容 snake_case 和 camelCase 两种字段命名
  */
-export function validateReviewOutput(json: any): ReviewComment[] {
+export function validateReviewOutput(json: unknown): ReviewComment[] {
   if (!Array.isArray(json)) {
     console.warn('[Validate] LLM 输出不是数组，已跳过')
     return []
@@ -89,26 +89,29 @@ export function validateReviewOutput(json: any): ReviewComment[] {
   const validSeverities = ['High', 'Medium']
   const validCategories = ['并发竞争', '内存泄漏', '边界缺失', '向下兼容性', '安全漏洞']
 
-  return json.filter((item: any) => {
-    // 兼容 snake_case 和 camelCase
-    const filePath = item.file_path || item.filePath
-    const line = item.line ?? item.line_number ?? 0
-    const severity = item.severity || item.level
-    const category = item.category || item.cat || item.type
-    const comment = item.comment || item.message || item.description
+  return json.filter((item: unknown) => {
+    if (typeof item !== 'object' || item === null) return false
+    const r = item as Record<string, unknown>
+    const filePath = r.file_path || r.filePath
+    const severity = r.severity || r.level
+    const category = r.category || r.cat || r.type
+    const comment = r.comment || r.message || r.description
 
     if (!filePath) return false
-    if (!validSeverities.includes(severity)) return false
-    if (!validCategories.includes(category)) return false
+    if (!validSeverities.includes(String(severity))) return false
+    if (!validCategories.includes(String(category))) return false
     if (!comment) return false
 
     return true
-  }).map((item: any) => ({
-    filePath: item.file_path || item.filePath || '',
-    line: item.line ?? item.line_number ?? 0,
-    severity: (item.severity || item.level || 'Medium') as ReviewComment['severity'],
-    category: (item.category || item.cat || item.type || '边界缺失') as ReviewComment['category'],
-    comment: item.comment || item.message || item.description || '',
-    suggestionCode: item.suggestion_code || item.suggestionCode || item.code || '',
-  }))
+  }).map((item: unknown) => {
+    const r = item as Record<string, unknown>
+    return ({
+      filePath: String(r.file_path || r.filePath || ''),
+      line: Number(r.line ?? r.line_number ?? 0),
+      severity: String(r.severity || r.level || 'Medium') as ReviewComment['severity'],
+      category: String(r.category || r.cat || r.type || '边界缺失') as ReviewComment['category'],
+      comment: String(r.comment || r.message || r.description || ''),
+      suggestionCode: String(r.suggestion_code || r.suggestionCode || r.code || ''),
+    })
+  })
 }

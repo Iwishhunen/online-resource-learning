@@ -1,0 +1,21 @@
+{
+  "id": "1784623886648",
+  "createdAt": "2026-07-21T08:51:26.648Z",
+  "input": {
+    "repoName": "s_zhuhuinan/online-resource-learning",
+    "sourceBranch": "feature_ai-code-review_20260721",
+    "targetBranch": "main",
+    "commitMessage": "feat: init AI Code Review tool project skeleton",
+    "title": "feat: init AI Code Review tool project skeleton"
+  },
+  "stats": {
+    "totalFiles": 4,
+    "reviewedFiles": 4,
+    "discardedFiles": 0,
+    "commentCount": 0,
+    "highCount": 0,
+    "mediumCount": 0,
+    "elapsed": 7664
+  },
+  "comments": []
+}

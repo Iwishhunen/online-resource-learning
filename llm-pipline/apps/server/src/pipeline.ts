@@ -6,10 +6,7 @@ import type {
   ReviewPayload,
   SkeletonPayload,
 } from '@review/shared'
-import { filterFiles, getFilterStats } from '@review/diff-processor'
-import { dehydrateFiles, getDehydrateStats } from '@review/diff-processor'
-import { clusterChanges, determineChangeIntensity } from '@review/diff-processor'
-import { determineTier, calculateTotalTokens, buildReviewPayload, buildSkeletonPayload, getTierPromptInstruction } from '@review/diff-processor'
+import { filterFiles, getFilterStats, dehydrateFiles, getDehydrateStats, clusterChanges, determineChangeIntensity, determineTier, calculateTotalTokens, buildReviewPayload, buildSkeletonPayload, getTierPromptInstruction } from '@review/diff-processor'
 import { enhanceContext } from '@review/context-enhancer'
 import { loadRulesFile, matchRulesForFile, buildMasterPrompt, validateReviewOutput, reviewWithLLM } from '@review/review-engine'
 import { createMRNote, buildSummaryComment } from '@review/result-writer'
@@ -202,10 +199,4 @@ export async function runPipeline(input: ReviewInput): Promise<{
   }
 }
 
-/**
- * 占位类型，用于 rules-loader 的 ReviewRule 引用
- */
-interface ReviewRule {
-  pattern: string
-  description: string
-}
+import type { ReviewRule } from '@review/shared'
