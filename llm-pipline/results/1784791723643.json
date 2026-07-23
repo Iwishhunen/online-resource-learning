@@ -1,0 +1,30 @@
+{
+  "id": "1784791723643",
+  "createdAt": "2026-07-23T07:28:43.643Z",
+  "input": {
+    "repoName": "s_zhuhuinan/online-resource-learning",
+    "sourceBranch": "test-inline-comment-20260723",
+    "targetBranch": "main",
+    "commitMessage": "test",
+    "title": "test"
+  },
+  "stats": {
+    "totalFiles": 1,
+    "reviewedFiles": 1,
+    "discardedFiles": 0,
+    "commentCount": 1,
+    "highCount": 1,
+    "mediumCount": 0,
+    "elapsed": 14754
+  },
+  "comments": [
+    {
+      "filePath": "test-inline.ts",
+      "line": 1,
+      "severity": "High",
+      "category": "安全漏洞",
+      "comment": "login 函数直接使用用户输入 u 拼接 SQL 语句，未经过任何转义或使用参数化查询，存在 SQL 注入漏洞。攻击者可以通过构造特殊的用户名绕过认证或窃取数据。",
+      "suggestionCode": "使用数据库驱动的参数化查询来避免注入，例如：\n```diff\n- const q = `SELECT * FROM users WHERE u=\\\"${u}\\\"`;\n- return db.query(q)\n+ return db.query('SELECT * FROM users WHERE u = ?', [u]);\n```"
+    }
+  ]
+}

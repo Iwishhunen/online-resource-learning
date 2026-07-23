@@ -1,0 +1,46 @@
+{
+  "id": "1784791359802",
+  "createdAt": "2026-07-23T07:22:39.802Z",
+  "input": {
+    "repoName": "s_zhuhuinan/online-resource-learning",
+    "sourceBranch": "test-real-review-20260723",
+    "targetBranch": "main",
+    "commitMessage": "test: add vulnerable code",
+    "title": "AI Review 真实测试"
+  },
+  "stats": {
+    "totalFiles": 1,
+    "reviewedFiles": 1,
+    "discardedFiles": 0,
+    "commentCount": 3,
+    "highCount": 2,
+    "mediumCount": 1,
+    "elapsed": 17472
+  },
+  "comments": [
+    {
+      "filePath": "src/auth.ts",
+      "line": 1,
+      "severity": "High",
+      "category": "安全漏洞",
+      "comment": "login 与 register 函数直接使用字符串拼接构造 SQL 查询，导致 SQL 注入漏洞。攻击者可通过特殊构造的 username 或 password 执行任意 SQL 命令。",
+      "suggestionCode": "使用参数化查询或 ORM 提供的安全方法，例如：\nconst user = db.query('SELECT * FROM users WHERE username = ? AND password = ?', [username, password]);"
+    },
+    {
+      "filePath": "src/auth.ts",
+      "line": 1,
+      "severity": "High",
+      "category": "安全漏洞",
+      "comment": "login 和 register 函数在查询和插入时直接使用明文密码，密码以明文形式存储在数据库中，一旦泄露将造成严重安全问题。",
+      "suggestionCode": "使用安全的哈希算法（如 bcrypt）对密码进行哈希处理后再存储和比较，登录时使用哈希匹配而非明文直接查询。"
+    },
+    {
+      "filePath": "src/auth.ts",
+      "line": 1,
+      "severity": "Medium",
+      "category": "边界缺失",
+      "comment": "getUser 函数直接访问查询结果的 name 属性并调用 toUpperCase()，若查询不到用户（结果为 null 或 undefined）会抛出异常，导致服务崩溃。",
+      "suggestionCode": "增加空值检查，例如：\nif (!user) throw new Error('用户不存在');\nreturn user.name.toUpperCase();"
+    }
+  ]
+}

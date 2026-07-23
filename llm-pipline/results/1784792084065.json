@@ -1,0 +1,30 @@
+{
+  "id": "1784792084065",
+  "createdAt": "2026-07-23T07:34:44.065Z",
+  "input": {
+    "repoName": "t",
+    "sourceBranch": "a",
+    "targetBranch": "main",
+    "commitMessage": "t",
+    "title": "t"
+  },
+  "stats": {
+    "totalFiles": 1,
+    "reviewedFiles": 1,
+    "discardedFiles": 0,
+    "commentCount": 1,
+    "highCount": 1,
+    "mediumCount": 0,
+    "elapsed": 9439
+  },
+  "comments": [
+    {
+      "filePath": "x.ts",
+      "line": 1,
+      "severity": "High",
+      "category": "安全漏洞",
+      "comment": "函数 foo 中使用了 eval('1')，eval 会动态执行传入的字符串，极易被注入恶意代码，即使当前参数为无害常量，也应严格禁止使用 eval。此外，函数缺少类型注解和 JSDoc，不符合团队规范。",
+      "suggestionCode": "移除 eval，如果仅为示例，应改用直接返回常量值的方式：\n```suggestion\nfunction foo(): number {\n  return 1;\n}\n```"
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+{
+  "id": "1784790365273",
+  "createdAt": "2026-07-23T07:06:05.273Z",
+  "input": {
+    "repoName": "s_zhuhuinan/online-resource-learning",
+    "sourceBranch": "test-webhook-live-20260723",
+    "targetBranch": "main",
+    "commitMessage": "fix: filter GitLab changes to only src/ directory files\n\n- 只处理 src/ 目录下的文件，避免处理 llm-pipline 等其他目录\n- 限制最多 20 个文件，防止数据过大导致崩溃",
+    "title": "test: AI Review Live Test - SQL注入和安全漏洞"
+  },
+  "stats": {
+    "totalFiles": 0,
+    "reviewedFiles": 0,
+    "discardedFiles": 0,
+    "commentCount": 5,
+    "highCount": 5,
+    "mediumCount": 0,
+    "elapsed": 15422
+  },
+  "comments": [
+    {
+      "filePath": "src/auth.ts",
+      "line": 8,
+      "severity": "High",
+      "category": "安全漏洞",
+      "comment": "SQL 注入：直接将用户输入拼接进 SQL 查询，攻击者可构造恶意输入绕过认证或窃取数据。",
+      "suggestionCode": "// 使用参数化查询示例\nconst query = 'SELECT * FROM users WHERE username = ? AND password = ?';\nconst user = db.query(query, [username, password]);"
+    },
+    {
+      "filePath": "src/auth.ts",
+      "line": 13,
+      "severity": "High",
+      "category": "安全漏洞",
+      "comment": "硬编码的静态 token，无过期机制，无法撤销，且泄露后造成永久性安全风险。",
+      "suggestionCode": "// 应使用 JWT 或类似机制生成带过期时间的 token\nimport jwt from 'jsonwebtoken';\nconst token = jwt.sign({ username }, process.env.JWT_SECRET, { expiresIn: '1h' });"
+    },
+    {
+      "filePath": "src/auth.ts",
+      "line": 25,
+      "severity": "High",
+      "category": "安全漏洞",
+      "comment": "SQL 注入：注册接口同样存在直接拼接用户输入的问题。",
+      "suggestionCode": "// 使用参数化查询\nconst query = 'INSERT INTO users (username, password, email) VALUES (?, ?, ?)';\ndb.query(query, [username, password, email]);"
+    },
+    {
+      "filePath": "src/auth.ts",
+      "line": 25,
+      "severity": "High",
+      "category": "边界缺失",
+      "comment": "未对输入进行任何校验（如邮箱格式、密码强度、用户名长度限制），可能导致脏数据入库。",
+      "suggestionCode": "// 添加输入验证\nif (!username || !password || !email) throw new Error('Missing fields');\nif (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) throw new Error('Invalid email');"
+    },
+    {
+      "filePath": "src/auth.ts",
+      "line": 35,
+      "severity": "High",
+      "category": "边界缺失",
+      "comment": "未检查 userId 的有效性，也未检查查询结果是否为空，直接访问 user.name 将引发运行时错误（TypeError: Cannot read property 'toUpperCase' of undefined）。",
+      "suggestionCode": "const user = db.query('SELECT * FROM users WHERE id = ?', [userId]);\nif (!user) {\n  throw new Error('User not found');\n}\nreturn user.name.toUpperCase();"
+    }
+  ]
+}

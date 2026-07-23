@@ -1,0 +1,38 @@
+{
+  "id": "1784793033693",
+  "createdAt": "2026-07-23T07:50:33.693Z",
+  "input": {
+    "repoName": "t",
+    "sourceBranch": "a",
+    "targetBranch": "main",
+    "commitMessage": "t",
+    "title": "t"
+  },
+  "stats": {
+    "totalFiles": 1,
+    "reviewedFiles": 1,
+    "discardedFiles": 0,
+    "commentCount": 2,
+    "highCount": 1,
+    "mediumCount": 1,
+    "elapsed": 20182
+  },
+  "comments": [
+    {
+      "filePath": "x.ts",
+      "line": 1,
+      "severity": "High",
+      "category": "安全漏洞",
+      "comment": "函数 foo 中使用了 eval('1')，eval 允许执行任意代码，即使是硬编码字符串也可能因后续维护引入动态参数，构成代码注入风险，严重违反安全编码规范。",
+      "suggestionCode": "移除 eval 调用。如果仅需返回数值 1，可以直接使用函数体 `return 1;`。\n```suggestion\nfunction foo(): number {\n  return 1;\n}\n```"
+    },
+    {
+      "filePath": "x.ts",
+      "line": 1,
+      "severity": "Medium",
+      "category": "代码缺陷",
+      "comment": "函数 foo 缺少明确的参数与返回值类型注解，且未提供 JSDoc 文档注释，违反了团队编码规范中要求导出/非导出函数均应有类型注解及 JSDoc 的规定。",
+      "suggestionCode": "为函数添加完整的类型签名与文档注释。\n```suggestion\n/**\n * 返回数值 1 的安全实现\n */\nfunction foo(): number {\n  return 1;\n}\n```"
+    }
+  ]
+}

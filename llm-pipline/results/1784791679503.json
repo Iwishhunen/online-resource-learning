@@ -1,0 +1,21 @@
+{
+  "id": "1784791679503",
+  "createdAt": "2026-07-23T07:27:59.503Z",
+  "input": {
+    "repoName": "s_zhuhuinan/online-resource-learning",
+    "sourceBranch": "test-inline-comment-20260723",
+    "targetBranch": "main",
+    "commitMessage": "test",
+    "title": "test"
+  },
+  "stats": {
+    "totalFiles": 1,
+    "reviewedFiles": 1,
+    "discardedFiles": 0,
+    "commentCount": 0,
+    "highCount": 0,
+    "mediumCount": 0,
+    "elapsed": 6862
+  },
+  "comments": []
+}

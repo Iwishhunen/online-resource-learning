@@ -1,0 +1,54 @@
+{
+  "id": "1784791408057",
+  "createdAt": "2026-07-23T07:23:28.057Z",
+  "input": {
+    "repoName": "s_zhuhuinan/online-resource-learning",
+    "sourceBranch": "test-real-review-20260723",
+    "targetBranch": "main",
+    "commitMessage": "feat: add login",
+    "title": "新增登录"
+  },
+  "stats": {
+    "totalFiles": 1,
+    "reviewedFiles": 1,
+    "discardedFiles": 0,
+    "commentCount": 4,
+    "highCount": 3,
+    "mediumCount": 1,
+    "elapsed": 14267
+  },
+  "comments": [
+    {
+      "filePath": "src/auth.ts",
+      "line": 3,
+      "severity": "High",
+      "category": "安全漏洞",
+      "comment": "login 函数中直接使用字符串拼接构造 SQL 查询，将用户输入的 username 和 password 直接嵌入，导致 SQL 注入漏洞。攻击者可通过特殊输入绕过认证或窃取数据。",
+      "suggestionCode": "使用参数化查询或预编译语句，避免拼接。示例：\n```\n-  const query = `SELECT * FROM users WHERE username = '${username}' AND password = '${password}'`\n-  const user = db.query(query)\n+  const user = db.query('SELECT * FROM users WHERE username = ? AND password = ?', [username, password])\n```"
+    },
+    {
+      "filePath": "src/auth.ts",
+      "line": 11,
+      "severity": "High",
+      "category": "安全漏洞",
+      "comment": "register 函数同样存在 SQL 注入漏洞，直接将 email 等参数拼接到 INSERT 语句中。",
+      "suggestionCode": "修改为参数化查询：\n```\n-  const query = `INSERT INTO users (username, password, email) VALUES ('${username}', '${password}', '${email}')`\n-  db.query(query)\n+  db.query('INSERT INTO users (username, password, email) VALUES (?, ?, ?)', [username, password, email])\n```"
+    },
+    {
+      "filePath": "src/auth.ts",
+      "line": 3,
+      "severity": "High",
+      "category": "安全漏洞",
+      "comment": "密码以明文形式直接存储在 SQL 查询中进行比对和插入，未进行任何哈希处理，存在极高的信息泄露风险。",
+      "suggestionCode": "在存储和验证密码前，使用强哈希函数（如 bcrypt）进行加盐哈希处理。示例：\n```\n+ import bcrypt from 'bcrypt';\n  export function login(username: string, password: string) {\n-   const query = `SELECT * FROM users WHERE username = '${username}' AND password = '${password}'`\n-   const user = db.query(query)\n+   const user = db.query('SELECT password FROM users WHERE username = ?', [username]);\n+   if (user && await bcrypt.compare(password, user.password)) { ... }\n  }\n  export function register(username: string, password: string, email: string) {\n+   const hashedPassword = await bcrypt.hash(password, 10);\n+   const query = 'INSERT INTO users (username, password, email) VALUES (?, ?, ?)';\n+   db.query(query, [username, hashedPassword, email]);\n  }\n```"
+    },
+    {
+      "filePath": "src/auth.ts",
+      "line": 2,
+      "severity": "Medium",
+      "category": "边界缺失",
+      "comment": "函数未对输入参数进行任何验证（如空字符串、超长字符串、非法字符等），可能导致数据库错误或资源浪费。",
+      "suggestionCode": "在函数入口处添加输入校验逻辑，如检查非空、长度限制、邮箱格式等。"
+    }
+  ]
+}
