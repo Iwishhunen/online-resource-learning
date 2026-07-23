@@ -325,14 +325,15 @@ function searchWithRipgrep(
         })
       }
     }
-  } catch (err: any) {
+  } catch (err) {
     // rg 可能未安装或搜索无结果
-    if (err.status === 1) {
+    const exitCode = typeof err === 'object' && err !== null && 'status' in err ? (err as { status: number }).status : -1
+    if (exitCode === 1) {
       // rg 返回 1 表示无匹配结果
       return results
     }
     // 其他错误（如 rg 未安装）
-    console.warn(`[Context] ripgrep 不可用 (${err.message})，回退到 Node.js 搜索`)
+    console.warn(`[Context] ripgrep 不可用 (${err instanceof Error ? err.message : '未知错误'})，回退到 Node.js 搜索`)
   }
 
   return results

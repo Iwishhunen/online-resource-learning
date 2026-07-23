@@ -1,260 +1,188 @@
-import type { ReviewComment, ReviewInput } from '@review/shared'
-
-/**
- * 结果回写模块
- *
- * 将审查结果以 GitLab MR Inline Comment 的形式回写到 Merge Request
- *
- * 后续通过 APIHub 连接器接入 GitLab API
- */
-
-// ============================================================
-// GitLab API 配置
-// ============================================================
+import type { ReviewComment, ReviewInput, StructuredReviewOutput } from '@review/shared'
 
 interface GitLabConfig {
-  /** GitLab 实例地址 */
   baseUrl: string
-  /** 个人访问 Token */
   accessToken: string
-  /** 项目 ID */
   projectId: number
-  /** MR IID */
   mergeRequestIid: number
 }
 
 // ============================================================
-// GitLab 评论 API
+// GitLab API
 // ============================================================
 
-/**
- * 创建 GitLab MR 的 Inline Comment
- *
- * GitLab API:
- *   POST /projects/:id/merge_requests/:iid/discussions
- *   Body: { body, position: { base_sha, head_sha, start_sha, new_path, new_line, position_type: 'text' } }
- */
-export async function createGitLabComment(
-  config: GitLabConfig,
-  comment: ReviewComment,
-  baseSha: string,
-  headSha: string,
-): Promise<boolean> {
-  try {
-    // 先尝试创建行内评论（Inline Comment）
-    const url = `${config.baseUrl}/api/v4/projects/${config.projectId}/merge_requests/${config.mergeRequestIid}/discussions`
-    const body: any = {
-      body: formatComment(comment),
-    }
-
-    // 如果有精确行号，尝试添加 position 信息
-    if (comment.line > 0) {
-      body.position = {
-        base_sha: baseSha,
-        head_sha: headSha,
-        start_sha: baseSha,
-        new_path: comment.filePath,
-        new_line: comment.line,
-        position_type: 'text',
-      }
-    }
-
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'PRIVATE-TOKEN': config.accessToken,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(body),
-    })
-
-    if (!response.ok) {
-      const errText = await response.text()
-      // 如果行内评论失败（如缺少 line_code），回退到 MR 全局评论
-      if (comment.line > 0) {
-        console.log(`[GitLab] 行内评论失败，回退到全局评论: ${comment.filePath}:${comment.line}`)
-        return await createGitLabNote(config, comment)
-      }
-      console.error(`[GitLab] 评论失败 [${response.status}]: ${errText}`)
-      return false
-    }
-
-    console.log(`[GitLab] 行内评论成功: ${comment.filePath}:${comment.line}`)
-    return true
-  } catch (err) {
-    console.error(`[GitLab] 评论异常:`, err)
-    return false
-  }
-}
-
-/**
- * 创建 MR 全局评论（公开接口，用于写入汇总报告）
- */
-export async function createMRNote(
-  config: GitLabConfig,
-  body: string,
-): Promise<boolean> {
-  return createGitLabNote(config, body)
-}
-
-/**
- * 创建 MR 全局评论（非行内）
- */
-async function createGitLabNote(
-  config: GitLabConfig,
-  comment: ReviewComment | string,
-): Promise<boolean> {
+async function createMRNote(config: GitLabConfig, body: string): Promise<boolean> {
   try {
     const url = `${config.baseUrl}/api/v4/projects/${config.projectId}/merge_requests/${config.mergeRequestIid}/notes`
-    const body = typeof comment === 'string'
-      ? { body: comment }
-      : { body: formatComment(comment) }
-
     const response = await fetch(url, {
       method: 'POST',
-      headers: {
-        'PRIVATE-TOKEN': config.accessToken,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(body),
+      headers: { 'PRIVATE-TOKEN': config.accessToken, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ body }),
     })
-
     if (!response.ok) {
-      const errText = await response.text()
-      console.error(`[GitLab] 全局评论失败 [${response.status}]: ${errText}`)
+      console.error(`[GitLab] 全局评论失败 [${response.status}]`)
       return false
     }
-
     console.log('[GitLab] 全局评论成功')
     return true
   } catch (err) {
-    console.error(`[GitLab] 全局评论异常:`, err)
+    console.error('[GitLab] 全局评论异常:', err)
     return false
   }
 }
 
-/**
- * 批量创建 GitLab MR 评论
- */
-export async function writeCommentsToGitLab(
+async function createInlineComment(
   config: GitLabConfig,
-  comments: ReviewComment[],
+  filePath: string,
+  line: number,
+  body: string,
   baseSha: string,
   headSha: string,
-): Promise<{ success: number; failed: number }> {
-  let success = 0
-  let failed = 0
+  startSha: string,
+): Promise<boolean> {
+  try {
+    const url = `${config.baseUrl}/api/v4/projects/${config.projectId}/merge_requests/${config.mergeRequestIid}/discussions`
 
-  for (const comment of comments) {
-    try {
-      // 通过 APIHub 连接器调用
-      // 详见 apihub-management skill 的接入指南
-      const ok = await createGitLabComment(config, comment, baseSha, headSha)
-      if (ok) success++
-      else failed++
-    } catch (err) {
-      console.error(`[GitLab] 评论失败 [${comment.filePath}:${comment.line}]:`, err)
-      failed++
+    // 使用 JSON 格式
+    const payload = {
+      body,
+      position: {
+        position_type: 'text',
+        base_sha: baseSha,
+        head_sha: headSha,
+        start_sha: startSha,
+        new_path: filePath,
+        new_line: line,
+      },
     }
 
-    // 添加短暂延迟，避免触发 GitLab API 限流
-    await new Promise((resolve) => setTimeout(resolve, 300))
-  }
+    console.log(`[GitLab] 行内评论: ${filePath}:${line}`)
 
-  return { success, failed }
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'PRIVATE-TOKEN': config.accessToken,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    })
+
+    if (!response.ok) {
+      const errText = await response.text()
+      console.error(`[GitLab] 行内评论失败 [${response.status}]: ${errText}`)
+      return await createMRNote(config, `**${filePath}:${line}**\n\n${body}`)
+    }
+    console.log(`[GitLab] 行内评论成功: ${filePath}:${line}`)
+    return true
+  } catch (err) {
+    console.error('[GitLab] 行内评论异常:', err)
+    return false
+  }
 }
 
 // ============================================================
-// 通过 APIHub 连接器调用 GitLab
+// 格式化函数
 // ============================================================
 
-/**
- * 使用 APIHub 连接器创建 GitLab 评论
- *
- * 前提：已通过 apihub-management skill 创建了 GitLab 连接器
- *
- * 后续实现：
- * 1. 通过 apihub-cli 的 call 命令调用 GitLab API
- * 2. 或直接调用 APIHub 的管理 API
- */
-export async function writeCommentsViaAPIHub(
-  linkId: string,
-  reviewInput: ReviewInput,
-  comments: ReviewComment[],
-): Promise<{ success: number; failed: number }> {
-  console.log(`[APIHub] 使用连接器 ${linkId} 写入评论到 MR !${reviewInput.mergeRequestIid}`)
-
-  // 构建 GitLab API 调用
-  // 通过 apihub-cli 执行：
-  //   apihub-cli call <linkId> /projects/:id/merge_requests/:iid/discussions \
-  //     -X POST \
-  //     --data '{"body":"...","position":{...}}'
-
-  // 当前为占位实现
-  // TODO: 集成 apihub-cli 的调用
-
-  return { success: 0, failed: 0 }
+export function formatSummaryComment(input: ReviewInput, output: StructuredReviewOutput): string {
+  let comment = `## AI审查\n\n`
+  comment += `**摘要：**\n${output.summary}\n\n`
+  if (output.fileChanges.length > 0) {
+    comment += `**变更：**\n\n| 文件名称 | 摘要内容 |\n|---------|----------|\n`
+    for (const fc of output.fileChanges) {
+      comment += `| \`${fc.file}\` | ${fc.summary} |\n`
+    }
+    comment += `\n`
+  }
+  const severeCount = output.issues.filter((i) => i.severity === '严重').length
+  const normalCount = output.issues.filter((i) => i.severity === '一般').length
+  if (output.issues.length > 0) {
+    comment += `**审查发现：** 🔴 ${severeCount} 个严重 | 🟡 ${normalCount} 个一般\n`
+  } else {
+    comment += `**审查结果：** ✅ 未发现实质性逻辑错误或安全漏洞\n`
+  }
+  return comment
 }
 
-// ============================================================
-// 评论格式化
-// ============================================================
-
-/**
- * 格式化单条评论为 GitLab 可读的 Markdown
- */
-export function formatComment(comment: ReviewComment): string {
-  const severityEmoji = comment.severity === 'High' ? '🔴' : '🟡'
-  const categoryEmoji: Record<string, string> = {
-    '并发竞争': '⚡',
-    '内存泄漏': '💣',
-    '边界缺失': '🧪',
-    '向下兼容性': '🔗',
-    '安全漏洞': '🔒',
-  }
-
-  const emoji = categoryEmoji[comment.category] || '📝'
-
-  let body = `${severityEmoji} **${comment.severity}** | ${emoji} ${comment.category}\n\n`
-  body += `${comment.comment}\n`
-
-  if (comment.suggestionCode) {
-    body += `\n\`\`\`\n${comment.suggestionCode}\n\`\`\`\n`
-  }
-
+export function formatInlineComment(issue: StructuredReviewOutput['issues'][number]): string {
+  let body = `审查建议：${issue.description}\n\n`
+  body += `建议范围：本次代码改动。\n`
+  body += `建议类别：${issue.category}。\n`
+  body += `严重程度：${issue.severity}`
   return body
 }
 
-/**
- * 生成审查摘要评论（作为 MR 的第一条评论）
- */
-export function buildSummaryComment(
+// ============================================================
+// 主入口
+// ============================================================
+
+export async function writeReviewToMR(
+  config: GitLabConfig,
   input: ReviewInput,
-  comments: ReviewComment[],
-): string {
-  const highCount = comments.filter((c) => c.severity === 'High').length
-  const mediumCount = comments.filter((c) => c.severity === 'Medium').length
+  output: StructuredReviewOutput,
+): Promise<{ summaryOk: number; inlineOk: number; inlineFailed: number }> {
+  let summaryOk = 0, inlineOk = 0, inlineFailed = 0
 
-  let summary = `## 🤖 AI Code Review 报告\n\n`
-  summary += `**仓库**: ${input.repoName}\n`
-  summary += `**分支**: ${input.sourceBranch} → ${input.targetBranch}\n`
-  summary += `**审查结果**: 🔴 ${highCount} 个严重 | 🟡 ${mediumCount} 个中等\n\n`
-
-  if (comments.length === 0) {
-    summary += `✅ 未发现实质性逻辑错误或安全漏洞，审查通过。\n`
-  } else {
-    summary += `### 问题分类\n\n`
-    const categories = new Map<string, ReviewComment[]>()
-    for (const c of comments) {
-      const list = categories.get(c.category) || []
-      list.push(c)
-      categories.set(c.category, list)
+  // 获取 MR 的 commit SHA
+  let baseSha = '', headSha = '', startSha = ''
+  try {
+    const mrUrl = `${config.baseUrl}/api/v4/projects/${config.projectId}/merge_requests/${config.mergeRequestIid}`
+    const mrRes = await fetch(mrUrl, { headers: { 'PRIVATE-TOKEN': config.accessToken } })
+    if (mrRes.ok) {
+      const mrData = (await mrRes.json()) as { diff_refs?: { base_sha?: string; head_sha?: string; start_sha?: string } }
+      baseSha = mrData.diff_refs?.base_sha || ''
+      headSha = mrData.diff_refs?.head_sha || ''
+      startSha = mrData.diff_refs?.start_sha || ''
+      console.log(`[GitLab] SHA: base=${baseSha.slice(0,8)} head=${headSha.slice(0,8)}`)
     }
-
-    for (const [category, items] of categories) {
-      summary += `- **${category}**: ${items.length} 处\n`
-    }
+  } catch (err) {
+    console.warn(`[GitLab] 获取 SHA 失败:`, err)
   }
 
+  // 写汇总评论
+  const summaryBody = formatSummaryComment(input, output)
+  if (await createMRNote(config, summaryBody)) summaryOk = 1
+
+  // 写行内评论
+  for (const issue of output.issues) {
+    if (!issue.file || issue.line <= 0) continue
+    const inlineBody = formatInlineComment(issue)
+    if (await createInlineComment(config, issue.file, issue.line, inlineBody, baseSha, headSha, startSha)) inlineOk++
+    else inlineFailed++
+  }
+
+  return { summaryOk, inlineOk, inlineFailed }
+}
+
+// ============================================================
+// 兼容旧接口
+// ============================================================
+
+export function buildSummaryComment(input: ReviewInput, comments: ReviewComment[]): string {
+  const highCount = comments.filter((c) => c.severity === 'High').length
+  const mediumCount = comments.filter((c) => c.severity === 'Medium').length
+  let summary = `## 🤖 AI Code Review 报告\n\n**仓库**: ${input.repoName}\n**分支**: ${input.sourceBranch} → ${input.targetBranch}\n**审查结果**: 🔴 ${highCount} 个严重 | 🟡 ${mediumCount} 个中等\n\n`
+  if (comments.length === 0) { summary += `✅ 未发现实质性逻辑错误或安全漏洞，审查通过。\n`; return summary }
+  for (const c of comments.filter((c) => c.severity === 'High')) {
+    summary += `**${c.filePath}** — ${c.category}\n\n> ${c.comment}\n\n`
+  }
+  for (const c of comments.filter((c) => c.severity === 'Medium')) {
+    summary += `**${c.filePath}** — ${c.category}\n\n> ${c.comment}\n\n`
+  }
   return summary
+}
+
+export function formatComment(comment: ReviewComment): string {
+  return `${comment.severity === 'High' ? '🔴' : '🟡'} **${comment.severity}** | ${comment.category}\n\n${comment.comment}\n`
+}
+
+export { createMRNote as createGitLabNote }
+
+export async function writeCommentsToGitLab(config: GitLabConfig, comments: ReviewComment[], baseSha: string, headSha: string): Promise<{ success: number; failed: number }> {
+  let success = 0, failed = 0
+  for (const comment of comments) {
+    if (await createMRNote(config, formatComment(comment))) success++; else failed++
+    await new Promise((r) => setTimeout(r, 300))
+  }
+  return { success, failed }
 }

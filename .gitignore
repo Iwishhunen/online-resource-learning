@@ -24,3 +24,4 @@ Thumbs.db
 # 日志
 *.log
 npm-debug.log*
+*.png

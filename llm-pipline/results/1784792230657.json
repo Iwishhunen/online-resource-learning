@@ -1,0 +1,30 @@
+{
+  "id": "1784792230657",
+  "createdAt": "2026-07-23T07:37:10.657Z",
+  "input": {
+    "repoName": "t",
+    "sourceBranch": "a",
+    "targetBranch": "main",
+    "commitMessage": "t",
+    "title": "t"
+  },
+  "stats": {
+    "totalFiles": 1,
+    "reviewedFiles": 1,
+    "discardedFiles": 0,
+    "commentCount": 1,
+    "highCount": 1,
+    "mediumCount": 0,
+    "elapsed": 8665
+  },
+  "comments": [
+    {
+      "filePath": "x.ts",
+      "line": 1,
+      "severity": "High",
+      "category": "安全漏洞",
+      "comment": "函数 foo 使用了 eval() 执行硬编码字符串，虽然当前参数为静态无害内容，但 eval 本身为高度危险的函数，极易被利用进行代码注入，必须彻底移除。",
+      "suggestionCode": "移除 eval 调用。如果确实需要执行动态逻辑，应进行沙箱化或改用更安全的替代方案，但当前场景看不出必要，建议直接删除 foo 函数或改为无风险实现。"
+    }
+  ]
+}

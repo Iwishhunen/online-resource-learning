@@ -1,0 +1,21 @@
+{
+  "id": "1784623977397",
+  "createdAt": "2026-07-21T08:52:57.397Z",
+  "input": {
+    "repoName": "test",
+    "sourceBranch": "a",
+    "targetBranch": "b",
+    "commitMessage": "test",
+    "title": "test"
+  },
+  "stats": {
+    "totalFiles": 1,
+    "reviewedFiles": 1,
+    "discardedFiles": 0,
+    "commentCount": 0,
+    "highCount": 0,
+    "mediumCount": 0,
+    "elapsed": 4136
+  },
+  "comments": []
+}

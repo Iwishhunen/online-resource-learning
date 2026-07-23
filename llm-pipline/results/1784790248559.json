@@ -1,0 +1,54 @@
+{
+  "id": "1784790248559",
+  "createdAt": "2026-07-23T07:04:08.559Z",
+  "input": {
+    "repoName": "s_zhuhuinan/online-resource-learning",
+    "sourceBranch": "test-webhook-live-20260723",
+    "targetBranch": "main",
+    "commitMessage": "test: add auth.ts",
+    "title": "test: AI Review Live Test"
+  },
+  "stats": {
+    "totalFiles": 0,
+    "reviewedFiles": 0,
+    "discardedFiles": 0,
+    "commentCount": 4,
+    "highCount": 4,
+    "mediumCount": 0,
+    "elapsed": 14726
+  },
+  "comments": [
+    {
+      "filePath": "src/auth.ts",
+      "line": 8,
+      "severity": "High",
+      "category": "安全漏洞",
+      "comment": "登录查询直接拼接用户输入，存在 SQL 注入风险，攻击者可绕过认证或窃取数据。",
+      "suggestionCode": "// 使用参数化查询\nconst query = 'SELECT * FROM users WHERE username = ? AND password = ?'\nconst user = db.query(query, [username, password])"
+    },
+    {
+      "filePath": "src/auth.ts",
+      "line": 13,
+      "severity": "High",
+      "category": "安全漏洞",
+      "comment": "硬编码静态令牌且无过期机制，一旦泄露可被长期滥用，不符合安全最佳实践。",
+      "suggestionCode": "// 使用 JWT 生成带过期时间的令牌\nimport jwt from 'jsonwebtoken'\nconst token = jwt.sign({ userId: user.id }, process.env.JWT_SECRET, { expiresIn: '1h' })"
+    },
+    {
+      "filePath": "src/auth.ts",
+      "line": 25,
+      "severity": "High",
+      "category": "安全漏洞",
+      "comment": "注册功能同样存在 SQL 注入漏洞，直接拼接用户提交的数据。",
+      "suggestionCode": "// 使用参数化查询\nconst query = 'INSERT INTO users (username, password, email) VALUES (?, ?, ?)'\ndb.query(query, [username, password, email])"
+    },
+    {
+      "filePath": "src/auth.ts",
+      "line": 36,
+      "severity": "High",
+      "category": "边界缺失",
+      "comment": "未检查用户是否存在就直接访问 user.name，当查询结果为 null 或 undefined 时将导致运行时错误。",
+      "suggestionCode": "const user = db.query('SELECT * FROM users WHERE id = ?', [userId])\nif (!user) {\n  throw new Error('User not found')\n}\nreturn user.name.toUpperCase()"
+    }
+  ]
+}

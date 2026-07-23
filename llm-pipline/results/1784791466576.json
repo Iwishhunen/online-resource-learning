@@ -1,0 +1,38 @@
+{
+  "id": "1784791466576",
+  "createdAt": "2026-07-23T07:24:26.576Z",
+  "input": {
+    "repoName": "t",
+    "sourceBranch": "a",
+    "targetBranch": "main",
+    "commitMessage": "t",
+    "title": "t"
+  },
+  "stats": {
+    "totalFiles": 1,
+    "reviewedFiles": 1,
+    "discardedFiles": 0,
+    "commentCount": 2,
+    "highCount": 1,
+    "mediumCount": 1,
+    "elapsed": 21251
+  },
+  "comments": [
+    {
+      "filePath": "x.ts",
+      "line": 1,
+      "severity": "High",
+      "category": "安全漏洞",
+      "comment": "函数 foo 内部使用了 eval，可能导致任意代码执行风险，即使当前参数无害，也应彻底禁用 eval。团队规范禁止此类不安全实践。",
+      "suggestionCode": "移除 eval 调用，改用明确的逻辑实现。例如直接返回数值 1，避免引入动态代码执行。\n\nexport function foo(): number {\n  return 1;\n}"
+    },
+    {
+      "filePath": "x.ts",
+      "line": 1,
+      "severity": "Medium",
+      "category": "代码缺陷",
+      "comment": "导出函数 foo 缺少 JSDoc 注释和显式的返回类型注解，违反团队规则“导出的函数/类必须有 JSDoc 注释”和“函数参数和返回值必须有明确的类型注解”。",
+      "suggestionCode": "添加 JSDoc 注释和返回类型注解。\n\n/**\n * 返回固定数值 1\n * @returns 数值 1\n */\nexport function foo(): number {\n  return 1;\n}"
+    }
+  ]
+}

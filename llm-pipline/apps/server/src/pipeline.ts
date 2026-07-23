@@ -6,13 +6,11 @@ import type {
   ReviewPayload,
   SkeletonPayload,
 } from '@review/shared'
-import { filterFiles, getFilterStats } from '@review/diff-processor'
-import { dehydrateFiles, getDehydrateStats } from '@review/diff-processor'
-import { clusterChanges, determineChangeIntensity } from '@review/diff-processor'
-import { determineTier, calculateTotalTokens, buildReviewPayload, buildSkeletonPayload, getTierPromptInstruction } from '@review/diff-processor'
+import { filterFiles, getFilterStats, dehydrateFiles, getDehydrateStats, clusterChanges, determineChangeIntensity, determineTier, calculateTotalTokens, buildReviewPayload, buildSkeletonPayload, getTierPromptInstruction } from '@review/diff-processor'
 import { enhanceContext } from '@review/context-enhancer'
-import { loadRulesFile, matchRulesForFile, buildMasterPrompt, validateReviewOutput, reviewWithLLM } from '@review/review-engine'
-import { createMRNote, buildSummaryComment } from '@review/result-writer'
+import { loadRulesFile, matchRulesForFile, buildMasterPrompt, validateStructuredOutput, reviewWithLLM } from '@review/review-engine'
+import type { StructuredReviewOutput } from '@review/review-engine'
+import { writeReviewToMR, buildSummaryComment, formatSummaryComment, formatInlineComment } from '@review/result-writer'
 import { saveReviewRecord } from './storage.js'
 
 /**
@@ -131,23 +129,20 @@ export async function runPipeline(input: ReviewInput): Promise<{
 
   // 调用 LLM
   console.log(`[Step 5/6] 调用 LLM 进行审查...`)
-  const rawComments = await reviewWithLLM(systemPrompt)
-  // 二次校验：确保 LLM 输出符合 ReviewComment Schema
-  const reviewComments = validateReviewOutput(rawComments)
-  context.reviewComments = reviewComments
-  console.log(`  → 审查结果: ${reviewComments.length} 条评论`)
-  reviewComments.forEach((c) => {
-    console.log(`  → [${c.severity}] ${c.filePath}:${c.line} - ${c.category}: ${c.comment.slice(0, 60)}`)
-  })
+  const rawOutput = await reviewWithLLM(systemPrompt)
+  const structuredOutput = validateStructuredOutput(rawOutput)
+  if (!structuredOutput) {
+    console.log(`  → LLM 输出解析失败，回退到旧格式`)
+  }
+  const reviewOutput = structuredOutput || { summary: '解析失败', fileChanges: [], issues: [] }
+  context.reviewComments = []
+  console.log(`  → 审查结果: ${reviewOutput.issues.length} 条问题`)
 
   // ============================================================
   // Step 6: 结果回写（GitLab MR）
   // ============================================================
-  if (reviewComments.length > 0 && input.mergeRequestIid && input.projectId) {
+  if (input.mergeRequestIid && input.projectId) {
     console.log(`[Step 6/6] 回写 GitLab MR...`)
-    // 只写一条汇总评论
-    const summary = buildSummaryComment(input, reviewComments)
-    console.log(`  → 摘要长度: ${summary.length} 字符`)
 
     const gitlabConfig = {
       baseUrl: process.env.GITLAB_URL || 'https://gitlab.com',
@@ -156,14 +151,15 @@ export async function runPipeline(input: ReviewInput): Promise<{
       mergeRequestIid: input.mergeRequestIid,
     }
 
-    const ok = await createMRNote(gitlabConfig, summary)
-    if (ok) {
-      console.log(`  → 汇总评论已回写（${reviewComments.length} 条问题合并为 1 条）`)
-    } else {
-      console.log(`  → 汇总评论回写失败`)
-    }
-  } else if (reviewComments.length === 0) {
-    console.log(`[Step 6/6] 跳过回写：无审查问题`)
+    // 按 GitLab AI Review 格式回写：汇总评论 + 行内评论
+    const { summaryOk, inlineOk, inlineFailed } = await writeReviewToMR(
+      gitlabConfig,
+      input,
+      reviewOutput,
+    )
+
+    console.log(`  → 汇总评论: ${summaryOk > 0 ? '成功' : '跳过'}`)
+    console.log(`  → 行内评论: ${inlineOk} 成功, ${inlineFailed} 失败`)
   } else {
     console.log(`[Step 6/6] 跳过回写：缺少 MR 信息`)
   }
@@ -173,13 +169,20 @@ export async function runPipeline(input: ReviewInput): Promise<{
   // ============================================================
   const elapsed = Date.now() - startTime
   console.log(`\n========== Pipeline 完成 (${elapsed}ms) ==========`)
-  console.log(`结果: ${reviewComments.length} 条审查评论`)
+  console.log(`结果: ${reviewOutput.issues.length} 条审查问题`)
   console.log(`============================================\n`)
 
   // 持久化保存审查结果
   saveReviewRecord({
     input,
-    comments: reviewComments,
+    comments: reviewOutput.issues.map((i) => ({
+      filePath: i.file,
+      line: i.line,
+      severity: (i.severity === '严重' ? 'High' : 'Medium') as 'High' | 'Medium',
+      category: i.category as ReviewComment['category'],
+      comment: i.description,
+      suggestionCode: i.suggestion || '',
+    })),
     stats: {
       totalFiles: l1Stats.total,
       reviewedFiles: l1Stats.reviewed,
@@ -197,15 +200,9 @@ export async function runPipeline(input: ReviewInput): Promise<{
       changeIntensity,
       dispatchTier: tier,
       totalTokens,
-      reviewCount: reviewComments.length,
+      reviewCount: reviewOutput.issues.length,
     },
   }
 }
 
-/**
- * 占位类型，用于 rules-loader 的 ReviewRule 引用
- */
-interface ReviewRule {
-  pattern: string
-  description: string
-}
+import type { ReviewRule } from '@review/shared'

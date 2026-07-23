@@ -236,6 +236,30 @@ export interface ReviewRulesConfig {
 }
 
 // ============================================================
+// 结构化审查输出（GitLab AI Review 格式）
+// ============================================================
+
+export interface StructuredReviewOutput {
+  /** 变更摘要（一段话） */
+  summary: string
+  /** 每个文件的变更摘要 */
+  fileChanges: Array<{
+    file: string
+    summary: string
+  }>
+  /** 审查发现的问题 */
+  issues: Array<{
+    file: string
+    line: number
+    severity: '严重' | '一般'
+    category: string
+    description: string
+    /** 修复建议（GitLab suggestion diff 格式） */
+    suggestion?: string
+  }>
+}
+
+// ============================================================
 // 9. Pipeline 上下文（贯穿整个流程）
 // ============================================================
 

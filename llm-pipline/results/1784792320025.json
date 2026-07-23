@@ -1,0 +1,30 @@
+{
+  "id": "1784792320025",
+  "createdAt": "2026-07-23T07:38:40.025Z",
+  "input": {
+    "repoName": "t",
+    "sourceBranch": "a",
+    "targetBranch": "main",
+    "commitMessage": "t",
+    "title": "t"
+  },
+  "stats": {
+    "totalFiles": 1,
+    "reviewedFiles": 1,
+    "discardedFiles": 0,
+    "commentCount": 1,
+    "highCount": 1,
+    "mediumCount": 0,
+    "elapsed": 13214
+  },
+  "comments": [
+    {
+      "filePath": "x.ts",
+      "line": 1,
+      "severity": "High",
+      "category": "安全漏洞",
+      "comment": "函数 foo 中使用了 eval，即使参数为常量字符串，eval 的使用仍破坏了内容安全策略，可能成为代码注入的攻击面，必须移除。",
+      "suggestionCode": "function foo() { return 1; }"
+    }
+  ]
+}

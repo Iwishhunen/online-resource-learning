@@ -168,27 +168,13 @@ export function buildSkeletonPayload(
  * 解析相对导入路径为文件路径
  */
 function resolveImportPath(dir: string, importPath: string): string {
-  // 处理 ./ 和 ../
   const parts = dir ? dir.split('/') : []
   const importParts = importPath.split('/')
-
   for (const part of importParts) {
     if (part === '.') continue
-    if (part === '..') {
-      parts.pop()
-    } else {
-      parts.push(part)
-    }
+    if (part === '..') { parts.pop() } else { parts.push(part) }
   }
-
-  // 尝试常见扩展名
-  const basePath = parts.join('/')
-  const extensions = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.vue']
-  for (const ext of extensions) {
-    const candidate = `${basePath}${ext}`
-    return candidate
-  }
-  return basePath
+  return parts.join('/')
 }
 
 /**

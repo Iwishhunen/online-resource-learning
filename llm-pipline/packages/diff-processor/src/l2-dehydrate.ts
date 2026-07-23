@@ -142,8 +142,8 @@ function extractStructFingerprint(node: ts.Node): string {
  * 获取 AST 节点的标识符名称
  */
 function getName(node: ts.Node): string {
-  // 各种声明节点的 name 属性
-  const namedNode = node as any
+  interface NamedNode extends ts.Node { name?: ts.Node }
+  const namedNode = node as NamedNode
   if (namedNode.name && ts.isIdentifier(namedNode.name)) {
     return namedNode.name.text
   }
@@ -279,7 +279,7 @@ function computeActions(
     const oldSig = extractSignature(oldDecl.node)
     const newSig = extractSignature(newDecl.node)
 
-    if (oldSig !== newSig) {
+    if (oldSig.full !== newSig.full) {
       // 判断是参数变更还是返回类型变更
       if (oldSig.params !== newSig.params) {
         // 检测参数变更类型

@@ -37,23 +37,6 @@ function levenshteinDistance(a: string, b: string): number {
   return dp[m][n]
 }
 
-/**
- * 提取公共路径前缀
- */
-function commonPrefix(paths: string[]): string {
-  if (paths.length === 0) return ''
-  const parts = paths.map((p) => p.split('/'))
-  let common = parts[0]
-  for (let i = 1; i < parts.length; i++) {
-    const current = parts[i]
-    const minLen = Math.min(common.length, current.length)
-    let j = 0
-    while (j < minLen && common[j] === current[j]) j++
-    common = common.slice(0, j)
-  }
-  return common.join('/')
-}
-
 // ============================================================
 // 聚类策略
 // ============================================================
@@ -108,7 +91,7 @@ function detectBatchRename(dehydratedFiles: DehydratedFile[]): string[] {
 
     for (const [prefix, changes] of prefixChanges) {
       if (changes.size >= 3) {
-        patterns.push(`[Pattern] "${prefix}*" renamed across ${changes.size} symbols`)
+        patterns.push(`[模式] "${prefix}*" 跨 ${changes.size} 个符号的重命名`)
       }
     }
   }
@@ -137,7 +120,7 @@ function detectModuleSurgery(dehydratedFiles: DehydratedFile[]): string[] {
   const threshold = Math.max(3, Math.floor(dehydratedFiles.length / 4))
   for (const [dir, count] of dirGroups) {
     if (count >= threshold) {
-      patterns.push(`[Module] Entire "${dir}" directory restructured (${count} files)`)
+      patterns.push(`[模块] "${dir}" 目录整体重构（${count} 个文件）`)
     }
   }
 

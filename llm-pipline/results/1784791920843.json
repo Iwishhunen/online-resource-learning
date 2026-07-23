@@ -1,0 +1,30 @@
+{
+  "id": "1784791920843",
+  "createdAt": "2026-07-23T07:32:00.843Z",
+  "input": {
+    "repoName": "t",
+    "sourceBranch": "a",
+    "targetBranch": "main",
+    "commitMessage": "t",
+    "title": "t"
+  },
+  "stats": {
+    "totalFiles": 1,
+    "reviewedFiles": 1,
+    "discardedFiles": 0,
+    "commentCount": 1,
+    "highCount": 1,
+    "mediumCount": 0,
+    "elapsed": 5817
+  },
+  "comments": [
+    {
+      "filePath": "x.ts",
+      "line": 1,
+      "severity": "High",
+      "category": "安全漏洞",
+      "comment": "函数 foo 中使用了 eval，可能导致代码注入或意外执行动态代码，严重违反安全规范。",
+      "suggestionCode": "function foo() {\n  // 移除 eval，使用安全的替代方案\n}"
+    }
+  ]
+}

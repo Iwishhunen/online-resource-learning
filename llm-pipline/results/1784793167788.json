@@ -1,0 +1,30 @@
+{
+  "id": "1784793167788",
+  "createdAt": "2026-07-23T07:52:47.788Z",
+  "input": {
+    "repoName": "t",
+    "sourceBranch": "a",
+    "targetBranch": "main",
+    "commitMessage": "t",
+    "title": "t"
+  },
+  "stats": {
+    "totalFiles": 1,
+    "reviewedFiles": 1,
+    "discardedFiles": 0,
+    "commentCount": 1,
+    "highCount": 1,
+    "mediumCount": 0,
+    "elapsed": 6256
+  },
+  "comments": [
+    {
+      "filePath": "x.ts",
+      "line": 1,
+      "severity": "High",
+      "category": "安全漏洞",
+      "comment": "函数 foo 使用了 eval，可执行任意字符串代码，存在代码注入风险。且 eval(\"1\") 无实际意义，应彻底移除。",
+      "suggestionCode": "删除该函数，若需要返回数字 1，直接使用 return 1;"
+    }
+  ]
+}
