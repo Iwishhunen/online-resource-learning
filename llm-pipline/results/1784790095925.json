@@ -1,0 +1,30 @@
+{
+  "id": "1784790095925",
+  "createdAt": "2026-07-23T07:01:35.925Z",
+  "input": {
+    "repoName": "test",
+    "sourceBranch": "a",
+    "targetBranch": "main",
+    "commitMessage": "test",
+    "title": "t"
+  },
+  "stats": {
+    "totalFiles": 1,
+    "reviewedFiles": 1,
+    "discardedFiles": 0,
+    "commentCount": 1,
+    "highCount": 1,
+    "mediumCount": 0,
+    "elapsed": 13807
+  },
+  "comments": [
+    {
+      "filePath": "x.ts",
+      "line": 1,
+      "severity": "High",
+      "category": "安全漏洞",
+      "comment": "函数 foo 中直接使用了 eval()，eval 会执行传入的任意字符串作为代码，极易被利用进行代码注入攻击。即使当前仅传入字符串 '1'，此类代码模式也不应存在于代码库中。",
+      "suggestionCode": "直接移除 foo 函数或删除 eval 调用。\n```suggestion\n-1  export function foo(){eval(\"1\")}\n```"
+    }
+  ]
+}
